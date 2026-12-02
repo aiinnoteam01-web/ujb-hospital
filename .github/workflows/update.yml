@@ -1,0 +1,57 @@
+name: 데이터 수집·배포
+
+on:
+  schedule:
+    - cron: "17 20 * * *"   # 매일 한국시간 05:17 (UTC 20:17)
+  workflow_dispatch:         # Actions 화면에서 직접 실행
+  push:
+    branches: [main]
+    paths: ["web/**", "collector/**", ".github/workflows/**"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 공공데이터 수집
+        id: collect
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: python collector/collect.py
+      - name: 수집 결과 저장 (변경이 있을 때만)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data
+          if git diff --cached --quiet; then echo "변경 없음"; else git commit -m "데이터 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') [skip ci]" && git push; fi
+      - name: 수집 실패 알림
+        if: steps.collect.outcome == 'failure'
+        run: |
+          echo "::warning::수집에 실패해 이전 데이터를 유지했습니다. web/data/status.json 의 errors 를 확인하세요."
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

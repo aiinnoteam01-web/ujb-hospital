@@ -1,0 +1,242 @@
+/* 의정부 병원 길잡이 — 화면 (데이터: data/places.json, 수집: collector/collect.py)
+   순서: 용법(메뉴) → 숫자 칸 → 동네 → 조건 → 장부(30곳씩) → 진료안내서(dialog)
+   AI 판단 없음: 모든 결과는 신고 자료를 정해진 규칙으로 거르고 정렬한 것입니다. 내 위치는 쓰지 않습니다. */
+(() => {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const won = (n) => (n == null ? "-" : `${Math.round(n).toLocaleString("ko-KR")}원`);
+  const KEY = String(window.VWORLD_KEY || "").trim(); // config.js
+  const PAGE = 30;
+  const DAY =["일", "월", "화", "수", "목", "금", "토"];
+  const DAYKEY = [["1", "월"], ["2", "화"], ["3", "수"], ["4", "목"], ["5", "금"], ["6", "토"], ["7", "일"], ["8", "공휴일"]];
+  const S = { tab: "now", dong: "전체", kind: "전체", car: false, np: null, asm: null, shown: PAGE, from: "now" };
+  let DATA = { places: [], holidays: [], dongs: [], np_groups: [] };
+  let NOW = null;
+
+  // ---------- 시간 ----------
+  function nowInfo() {
+    const d = new Date();
+    const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const hol = (DATA.holidays || []).includes(ymd), wd = d.getDay();
+    const hh = String(d.getHours()).padStart(2, "0"), mm = String(d.getMinutes()).padStart(2, "0");
+    return { key: hol ? "8" : String(wd === 0 ? 7 : wd), hhmm: d.getHours() * 100 + d.getMinutes(), hol,
+      label: `${d.getMonth() + 1}월 ${d.getDate()}일 ${DAY[wd]}요일${hol ? "(공휴일)" : ""} ${hh}:${mm}` };
+  }
+  const hm = (s) => `${s.slice(0, 2)}:${s.slice(2, 4)}`;
+  const today = (p) => p.hours && p.hours[NOW.key];
+  function isOpen(p) {
+    const h = today(p); if (!h) return false;
+    const s = +h[0], e = +h[1];
+    return e <= s ? NOW.hhmm >= s || NOW.hhmm < e : NOW.hhmm >= s && NOW.hhmm < e;
+  }
+  function until(p) {
+    const h = today(p); if (!h) return "오늘 휴진";
+    if (+h[0] === 0 && +h[1] >= 2359) return "24시간";
+    return `${hm(h[1])}까지`;
+  }
+  const closeRank = (p) => { const h = today(p); if (!h) return -1; const s = +h[0], e = +h[1]; return e <= s ? e + 2400 : e; };
+
+  // ---------- 비급여 · 평가 ----------
+  function npOf(p, g) { const m = (p.np || []).filter((x) => x.item.includes(g)).sort((a, b) => a.amt - b.amt); return m[0] || null; }
+  function median(arr) { if (!arr.length) return null; const a = [...arr].sort((x, y) => x - y), i = Math.floor(a.length / 2); return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2; }
+  function cmp(v, med) {
+    if (v == null || med == null) return null;
+    if (v <= med * 0.9) return ["s-low", "중간값보다 낮음"];
+    if (v >= med * 1.1) return ["s-high", "중간값보다 높음"];
+    return ["s-mid", "중간값과 비슷"];
+  }
+  const gradeOf = (p, item) => (p.grades || []).find((g) => g.item === item);
+  function asmItems() {
+    const c = new Map();
+    for (const p of DATA.places) for (const g of p.grades || []) c.set(g.item, (c.get(g.item) || 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map((x) => x[0]);
+  }
+  const stamp = (cls, t) => `<span class="stamp ${cls}">${esc(t)}</span>`;
+  function statusStamps(p) {
+    const out = [p.er ? stamp("s-er", "응급실") : isOpen(p) ? stamp("s-open", "진료 중") : stamp("s-closed", "지금 진료 안 함")];
+    if (p.car) out.push(stamp("s-car", "자동차보험"));
+    if (p.good) out.push(stamp("s-good", "평가 우수"));
+    return out.join("");
+  }
+
+  // ---------- 목록 계산 ----------
+  function base() {
+    const P = DATA.places;
+    if (S.tab === "price") return P.filter((p) => npOf(p, S.np));
+    if (S.tab === "grade") return P.filter((p) => gradeOf(p, S.asm));
+    return P.filter((p) => isOpen(p) && (S.kind === "전체" || p.kind === S.kind) && (!S.car || p.car));
+  }
+  function sorted(list) {
+    if (S.tab === "price") return list.sort((a, b) => npOf(a, S.np).amt - npOf(b, S.np).amt);
+    if (S.tab === "grade") return list.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    return list.sort((a, b) => (b.er - a.er) || (closeRank(b) - closeRank(a)) || a.name.localeCompare(b.name, "ko"));
+  }
+  const inDong = (p) => S.dong === "전체" || p.dong === S.dong;
+
+  // ---------- 그리기 ----------
+  const MENUS = [["now", "지금 진료"], ["price", "비급여 비교"], ["grade", "병원 성적표"], ["car", "교통사고 진료"]];
+  const activeMenu = () => (S.tab === "now" && S.car ? "car" : S.tab);
+  function renderMenus() {
+    const act = activeMenu();
+    $("#menus").innerHTML = MENUS.map(([k, t]) => `<button type="button" data-menu="${k}"${k === act ? ' aria-current="page"' : ""}><span class="mk" aria-hidden="true">${k === act ? "■" : "□"}</span>${t}</button>`).join("");
+    $("#lead").textContent = { now: "지금 문 연 병원·약국을 동네별로 찾습니다", car: "교통사고 후 자동차보험으로 진료받을 수 있는 곳을 찾습니다", price: "비급여 항목별로 병원 가격을 비교합니다", grade: "심평원 평가 결과를 동네별로 봅니다" }[act];
+  }
+  function renderTiles(all) {
+    let tiles, note;
+    if (S.tab === "price") {
+      const v = all.map((p) => npOf(p, S.np).amt);
+      tiles = [[`${S.np} 신고 병원`, `${v.length}곳`], ["최저가", won(v.length ? Math.min(...v) : null)], ["중간값", won(median(v))], ["최고가", won(v.length ? Math.max(...v) : null)]];
+      note = "병원급 이상 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 동네 의원은 자료에 없습니다.";
+    } else if (S.tab === "grade") {
+      const gs = all.map((p) => gradeOf(p, S.asm));
+      const yrs = gs.map((g) => g.year).filter(Boolean).sort();
+      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["우수기관", `${all.filter((p) => p.good).length}곳`], ["평가 시기", yrs.length ? `${yrs[yrs.length - 1]}` : "-"]];
+      note = "심평원 평가 결과를 그대로 옮겼습니다. 순위가 아니며, 평가 대상이 아닌 기관은 목록에 나오지 않습니다.";
+    } else {
+      const P = DATA.places, open = P.filter(isOpen);
+      tiles = [["지금 문 연 곳", `${open.length}곳`], ["24시간 응급실", `${P.filter((p) => p.er).length}곳`], ["문 연 약국", `${open.filter((p) => p.kind === "약국").length}곳`], ["자동차보험 진료", `${open.filter((p) => p.car).length}곳`]];
+      note = `${NOW.label} 기준입니다. 진료시간은 기관이 신고한 값이라 실제와 다를 수 있습니다.`;
+    }
+    $("#tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("");
+    $("#tile-note").textContent = `※ ${note}`;
+  }
+  function renderDongs(all) {
+    const names = ["전체", ...DATA.dongs];
+    $("#dong-note").textContent = { now: "숫자는 지금 문 연 곳 수", price: "숫자는 이 항목을 신고한 병원 수", grade: "숫자는 이 항목 평가 대상 기관 수" }[S.tab] + " · 법정동 기준";
+    $("#dongs").innerHTML = names.map((d) => {
+      const n = d === "전체" ? all.length : all.filter((p) => p.dong === d).length;
+      return `<button type="button" class="chip" data-dong="${esc(d)}" aria-pressed="${S.dong === d}"><span>${esc(d)}</span><small>${n}곳</small></button>`;
+    }).join("");
+  }
+  const chips = (key, vals, cur) => vals.map((v) => `<button type="button" class="chip" data-${key}="${esc(v)}" aria-pressed="${v === cur}">${esc(v)}</button>`).join("");
+  function renderConds() {
+    let h = "";
+    if (S.tab === "now") h = `<div class="grp" role="group" aria-label="종류"><span class="lbl">종류</span>${chips("kind", ["전체", "병·의원", "약국", "응급실"], S.kind)}</div><button type="button" class="chip" data-car="1" aria-pressed="${S.car}">자동차보험 진료만</button>`;
+    if (S.tab === "price") h = `<div class="grp" role="group" aria-label="비급여 항목"><span class="lbl">항목</span>${chips("np", DATA.np_groups, S.np)}</div>`;
+    if (S.tab === "grade") { const items = asmItems(); h = items.length ? `<div class="grp" role="group" aria-label="평가 항목"><span class="lbl">평가 항목</span>${chips("asm", items, S.asm)}</div>` : ""; }
+    $("#conds").innerHTML = h;
+  }
+  function row(p, i) {
+    let a, b, tags;
+    if (S.tab === "price") {
+      const it = npOf(p, S.np), c = cmp(it.amt, MED);
+      a = [it.item, "비급여 항목"]; b = [won(it.amt), "신고 가격"]; tags = c ? stamp(c[0], c[1]) : "";
+    } else if (S.tab === "grade") {
+      const g = gradeOf(p, S.asm);
+      a = [S.asm, "평가 항목"]; b = [g.grade, "등급"]; tags = p.good ? stamp("s-good", "우수기관") : "";
+    } else { a = [p.dept, "진료과목"]; b = [until(p), "오늘 진료"]; tags = statusStamps(p); }
+    return `<button type="button" class="row" data-id="${esc(p.id)}"><span class="no">${String(i + 1).padStart(2, "0")}</span>
+      <span class="nm"><b>${esc(p.name)}</b><span>${esc(p.dong)} · ${esc(p.level)} · ${esc(p.addr)}</span></span>
+      <span class="col"><b>${esc(a[0])}</b><span>${a[1]}</span></span><span class="col b"><b>${esc(b[0])}</b><span>${b[1]}</span></span>
+      <span class="tags">${tags}</span></button>`;
+  }
+  let MED = null;
+  function renderList(all) {
+    const list = sorted(all.filter(inDong));
+    MED = S.tab === "price" ? median(all.map((p) => npOf(p, S.np).amt)) : null;
+    $("#list-title").textContent = { now: "진료 장부", price: "가격 장부", grade: "평가 장부" }[S.tab];
+    $("#count").textContent = `${list.length.toLocaleString()}곳`;
+    const parts = [S.dong === "전체" ? "모든 동네" : S.dong];
+    if (S.tab === "now") parts.push(S.kind === "전체" ? "모든 종류" : S.kind, "지금 진료", ...(S.car ? ["자동차보험"] : []), "응급실 먼저, 늦게까지 여는 순");
+    if (S.tab === "price") parts.push(S.np, "낮은 가격 순");
+    if (S.tab === "grade") parts.push(S.asm || "", "가나다순");
+    $("#cond").textContent = parts.join(" · ");
+    const box = $("#list");
+    if (!DATA.places.length) { box.innerHTML = `<p class="empty">아직 데이터가 수집되지 않았습니다. GitHub Actions의 '데이터 수집·배포'를 실행하면 채워집니다.</p>`; return; }
+    if (!list.length) { box.innerHTML = `<p class="empty">조건에 맞는 곳이 없어요. 동네나 조건을 바꿔 보세요.</p>`; return; }
+    box.innerHTML = list.slice(0, S.shown).map(row).join("") + (list.length > S.shown ? `<button type="button" class="more" data-more="1">${PAGE}곳 더 보기 (${S.shown}/${list.length})</button>` : "");
+  }
+  function draw() {
+    NOW = nowInfo();
+    $("#updated").textContent = DATA.updated ? `${DATA.updated} 수집 · 지금 ${NOW.label}` : "데이터 수집 전";
+    const all = base();
+    renderMenus(); renderTiles(all); renderDongs(all); renderConds(); renderList(all);
+    $("#foot-note").textContent = "· " + (S.tab === "price" ? "비급여 가격은 기관이 신고한 값이며 실제 금액은 다를 수 있습니다." : S.tab === "grade" ? "'평가 대상 아님'은 나쁜 결과를 뜻하지 않습니다." : "진료시간은 기관이 신고한 값이라 바뀔 수 있습니다. 방문 전 꼭 전화로 확인하세요.");
+  }
+
+  // ---------- 진료안내서 ----------
+  let MAP = null;
+  function secTime(p) {
+    const q = encodeURIComponent(`${p.name} ${p.addr.replace(/\s*\(.*\)\s*$/, "")}`);
+    const rows = DAYKEY.map(([k, d]) => { const h = p.hours && p.hours[k]; return `<tr${k === NOW.key ? ' class="hl"' : ""}><td>${d}${k === NOW.key ? " (오늘)" : ""}</td><td>${h ? `${hm(h[0])} ~ ${hm(h[1])}` : "휴진 또는 정보 없음"}</td></tr>`; }).join("");
+    const mapBox = KEY && p.lat ? `<div id="vmap" class="vmap" role="region" aria-label="${esc(p.name)} 위치 지도"></div>` : `<p class="nomap">${p.lat ? "지도 키가 설정되지 않아 지도를 표시하지 않습니다." : "좌표 정보가 없어 지도를 표시하지 못했습니다."} 아래 길찾기를 이용하세요.</p>`;
+    return `<table class="t"><tbody><tr><th>오늘 진료</th><td><b>${esc(until(p))}</b></td><th>전화</th><td>${p.tel ? `<a href="tel:${esc(p.tel.replace(/[^0-9]/g, ""))}"><b>${esc(p.tel)}</b></a>` : "-"}</td></tr></tbody></table>
+      ${mapBox}
+      <div class="ext"><a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버지도 길찾기 ↗</a><a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵 길찾기 ↗</a></div>
+      <div class="scroll"><table class="t"><thead><tr><th>요일</th><th>진료시간</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function secPrice(p) {
+    if (!(p.np || []).length) return `<p class="muted">이곳은 심평원 비급여 가격 자료(병원급 이상)에 없습니다. 가격은 기관에 직접 문의하세요.</p>`;
+    const meds = new Map();
+    for (const q of DATA.places) for (const x of q.np || []) { if (!meds.has(x.item)) meds.set(x.item, []); meds.get(x.item).push(x.amt); }
+    const items = [...p.np].sort((a, b) => (S.np && b.item.includes(S.np)) - (S.np && a.item.includes(S.np)) || a.item.localeCompare(b.item, "ko"));
+    return `<div class="scroll"><table class="t"><thead><tr><th>항목</th><th>이 병원</th><th>의정부 중간값</th><th>비교</th></tr></thead><tbody>${items.map((x) => {
+      const m = median(meds.get(x.item) || []), c = cmp(x.amt, m), hl = S.from === "price" && S.np && x.item.includes(S.np);
+      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(x.item)}</td><td>${won(x.amt)}</td><td>${won(m)}</td><td>${c ? stamp(c[0], c[1]) : "-"}</td></tr>`;
+    }).join("")}</tbody></table></div><p class="muted">※ 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 비교는 같은 항목을 신고한 의정부 기관들의 중간값 기준입니다.</p>`;
+  }
+  function secGrade(p) {
+    const items = asmItems();
+    const rows = (items.length ? items : (p.grades || []).map((g) => g.item)).map((it) => {
+      const g = gradeOf(p, it), hl = S.from === "grade" && it === S.asm;
+      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(it)}</td><td>${g ? esc(g.grade) : '<span class="muted">평가 대상 아님</span>'}</td><td>${g && g.year ? esc(g.year) : "-"}</td></tr>`;
+    }).join("");
+    return `<div class="scroll"><table class="t"><thead><tr><th>평가 항목</th><th>등급</th><th>평가 시기</th></tr></thead><tbody>${rows || '<tr><td colspan="3">평가 자료가 없습니다.</td></tr>'}</tbody></table></div>
+      <p class="muted">※ '평가 대상 아님'은 나쁜 결과를 뜻하지 않습니다. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
+  }
+  const secCar = (p) => `<p><b>${p.car ? "자동차보험 진료(청구) 기관입니다." : "자동차보험 진료기관 목록에서 찾지 못했습니다. 진료 전 기관에 확인하세요."}</b></p><p class="muted">※ 심평원 자동차보험 진료(청구)기관 목록 기준</p>`;
+  const SEC = { time: ["진료시간·위치", secTime], price: ["비급여 가격", secPrice], grade: ["평가 결과", secGrade], car: ["자동차보험", secCar] };
+  const ORDER = { now: ["time", "price", "grade", "car"], car: ["time", "car", "price", "grade"], price: ["price", "time", "grade", "car"], grade: ["grade", "time", "price", "car"] };
+
+  function openDetail(p) {
+    const dlg = $("#detail"), order = ORDER[S.from] || ORDER.now;
+    dlg.innerHTML = `<button type="button" class="d-close" aria-label="닫기">✕</button><div class="d-stamp" aria-hidden="true">확인</div>
+      <h2 class="d-title" id="d-title">진료안내서</h2>
+      <table class="d-table"><tbody><tr><th>기관명</th><td class="d-name">${esc(p.name)}</td></tr><tr><th>소재지</th><td>${esc(p.addr)}</td></tr><tr><th>종별</th><td>${esc(p.level)} · ${esc(p.dept)} · ${esc(p.dong)}</td></tr></tbody></table>
+      <nav class="d-nav" aria-label="안내서 구역">${order.map((k, i) => `<a href="#sec-${k}"${i === 0 ? ' class="first"' : ""}>${i + 1}. ${SEC[k][0]}</a>`).join("")}</nav>
+      ${order.map((k, i) => `<section class="d-sec" id="sec-${k}"><h3>${i + 1}. ${SEC[k][0]}</h3>${SEC[k][1](p)}</section>`).join("")}
+      <button type="button" class="d-done">닫 기</button>`;
+    dlg.querySelectorAll(".d-close,.d-done").forEach((b) => b.addEventListener("click", () => dlg.close()));
+    dlg.querySelectorAll(".d-nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); dlg.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth" }); }));
+    if (!dlg.open) { dlg.showModal(); history.pushState({ detail: 1 }, ""); }
+    dlg.scrollTop = 0;
+    if (KEY && p.lat && window.L) drawMap(p);
+  }
+  function drawMap(p) {
+    if (MAP) { MAP.remove(); MAP = null; }
+    const L = window.L, el = $("#vmap");
+    const m = L.map(el, { scrollWheelZoom: false, minZoom: 7, maxZoom: 19 }).setView([p.lat, p.lng], 17);
+    m.attributionControl.setPrefix(false);
+    L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${encodeURIComponent(KEY)}/Base/{z}/{y}/{x}.png`, { maxZoom: 19, attribution: "배경지도 © 국토교통부 브이월드" }).addTo(m);
+    L.marker([p.lat, p.lng], { keyboard: false, title: p.name, icon: L.divIcon({ className: "pin", html: "이곳", iconSize: [46, 46], iconAnchor: [23, 23] }) }).addTo(m);
+    setTimeout(() => m.invalidateSize(), 80);
+    MAP = m;
+  }
+
+  // ---------- 이벤트 ----------
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button"); if (!t) return;
+    const d = t.dataset;
+    if (d.menu) { if (d.menu === "car") { S.tab = "now"; S.car = true; S.kind = "전체"; } else { S.tab = d.menu; if (d.menu === "now") S.car = false; } S.shown = PAGE; draw(); }
+    else if (d.dong) { S.dong = d.dong; S.shown = PAGE; draw(); }
+    else if (d.kind) { S.kind = d.kind; S.shown = PAGE; draw(); }
+    else if (d.car) { S.car = !S.car; S.shown = PAGE; draw(); }
+    else if (d.np) { S.np = d.np; S.shown = PAGE; draw(); }
+    else if (d.asm) { S.asm = d.asm; S.shown = PAGE; draw(); }
+    else if (d.more) { S.shown += PAGE; draw(); }
+    else if (d.id) { const p = DATA.places.find((x) => x.id === d.id); if (p) { S.from = activeMenu(); openDetail(p); } }
+  });
+  const dlg = $("#detail");
+  dlg.addEventListener("close", () => { if (MAP) { MAP.remove(); MAP = null; } if (history.state && history.state.detail) history.back(); });
+  window.addEventListener("popstate", () => { if (dlg.open) dlg.close(); });
+
+  // ---------- 시작 ----------
+  fetch("data/places.json", { cache: "no-cache" }).then((r) => r.json()).then((j) => {
+    DATA = Object.assign(DATA, j);
+    const g = DATA.np_groups.find((x) => DATA.places.some((p) => npOf(p, x))); S.np = g || DATA.np_groups[0] || null;
+    S.asm = asmItems()[0] || null;
+    draw();
+    setInterval(draw, 60 * 1000);
+  }).catch(() => { $("#updated").textContent = "데이터를 불러오지 못했습니다"; $("#list").innerHTML = '<p class="empty">데이터 파일을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>'; });
+})();

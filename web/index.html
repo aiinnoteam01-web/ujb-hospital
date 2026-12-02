@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://api.vworld.kr https://xdworld.vworld.kr; connect-src 'self'; base-uri 'self'; form-action 'self'">
+<meta name="description" content="의정부시 지금 문 연 병원·약국, 비급여 가격, 병원 평가, 자동차보험 진료기관을 동네별로 찾습니다. 공공데이터(심평원·국립중앙의료원) 기반.">
+<title>의정부 병원 길잡이</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&amp;family=Black+Han+Sans&amp;display=swap">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="app.css">
+<script src="lib/leaflet.js" defer></script>
+<script src="config.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="paper">
+  <div class="stripe" aria-hidden="true"></div>
+  <header class="head">
+    <div class="head-title">
+      <span class="kicker">의 정 부 시 · 공 공 데 이 터</span>
+      <h1>병원 길잡이 봉투</h1>
+      <p id="lead" class="lead">지금 문 연 병원·약국을 동네별로 찾습니다</p>
+    </div>
+    <dl class="info">
+      <dt>조회 기준</dt><dd id="updated">불러오는 중…</dd>
+      <dt>내 위치</dt><dd>묻지 않습니다</dd>
+      <dt>응급</dt><dd><a class="tel119" href="tel:119">바로 119</a></dd>
+    </dl>
+  </header>
+  <nav class="menu" aria-label="메뉴"><span class="menu-label">용 법</span><div id="menus" class="menu-list"></div></nav>
+  <main class="body">
+    <section aria-label="한눈에 보기"><div id="tiles" class="tiles"></div><p id="tile-note" class="note"></p></section>
+    <section class="dong" aria-labelledby="dong-title">
+      <h2 id="dong-title">동 네</h2>
+      <div class="dong-body"><span id="dong-note" class="note"></span><div id="dongs" class="dong-grid" role="group" aria-label="동네 선택"></div></div>
+    </section>
+    <section id="conds" class="conds" aria-label="조건"></section>
+    <section class="ledger" aria-labelledby="list-title">
+      <div class="ledger-head"><h2 id="list-title">진료 장부</h2><span id="count"></span><span id="cond" class="cond"></span></div>
+      <div id="list" aria-live="polite"></div>
+    </section>
+    <footer class="caution">
+      <b>주 의 사 항</b>
+      <span id="foot-note">· 진료시간은 기관이 신고한 값이라 바뀔 수 있습니다. 방문 전 꼭 전화로 확인하세요.</span>
+      <span>· 이 사이트는 의료 판단을 하지 않습니다. 응급 상황은 119로 연락하세요.</span>
+      <span class="muted">· 출처 건강보험심사평가원, 국립중앙의료원, 한국천문연구원 · 배경지도 국토교통부 브이월드 · 의정부시 [담당 부서] [전화번호]</span>
+    </footer>
+  </main>
+</div>
+<dialog id="detail" aria-labelledby="d-title"></dialog>
+</body>
+</html>

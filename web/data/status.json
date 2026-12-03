@@ -1,12 +1,13 @@
 {
  "ok": true,
- "run_at": "2026-12-03T14:48:10+09:00",
+ "run_at": "2026-12-03T15:32:52+09:00",
  "counts": {
   "nmc_hospital": 627,
   "nmc_pharmacy": 226,
   "hira_hospital": 623,
   "hira_linked": 625,
-  "with_nonpay": 39,
+  "with_nonpay": 40,
+  "nonpay_kept_old": 12,
   "hira_asm_rows": 37385,
   "with_grades": 316,
   "hira_excellent_rows": 6790,
@@ -19,7 +20,18 @@
   "places": 853
  },
  "errors": [
-  "비급여 의정부민락요양병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (The read operation timed out)"
+  "비급여 가톨릭대학교의정부성모병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 경기도의료원의정부병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 닥터뷰티치과병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 더드림요양병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 리하트병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 마스터플러스병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 서울오라클치과병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 서울척병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 아이엠요양병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 연세오케이병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 연세하늘병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지",
+  "비급여 의료법인영동의료재단의정부백병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (HTTP Error 504: Gateway Timeout) → 지난 자료 유지"
  ],
  "samples": {
   "nmc_hospital": [

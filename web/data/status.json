@@ -1,21 +1,25 @@
 {
  "ok": true,
- "run_at": "2026-12-03T11:29:57+09:00",
+ "run_at": "2026-12-03T14:48:10+09:00",
  "counts": {
   "nmc_hospital": 627,
   "nmc_pharmacy": 226,
   "hira_hospital": 623,
   "hira_linked": 625,
-  "with_nonpay": 37,
-  "with_grades": 0,
+  "with_nonpay": 39,
+  "hira_asm_rows": 37385,
+  "with_grades": 316,
+  "hira_excellent_rows": 6790,
+  "excellent": 53,
+  "hira_car_rows": 27276,
+  "car": 213,
+  "dong_from_neighbor": 31,
+  "dong_unknown": 0,
   "holidays": 46,
   "places": 853
  },
  "errors": [
-  "비급여 가톨릭대학교의정부성모병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (The read operation timed out)",
-  "비급여 탑연세치과병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (The read operation timed out)",
-  "비급여 학교법인을지학원의정부을지대학교병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (The read operation timed out)",
-  "자동차보험: 호출 실패: https://apis.data.go.kr/B551182/adscDamtDmdAdmInqService1.1/getAdscDamtDmdAdmList1.1 (HTTP Error 403: Forbidden)"
+  "비급여 의정부민락요양병원: 호출 실패: https://apis.data.go.kr/B551182/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList (The read operation timed out)"
  ],
  "samples": {
   "nmc_hospital": [
@@ -101,17 +105,6 @@
    "yadmNm",
    "ykiho"
   ],
-  "hira_asm": [
-   "addr",
-   "asmGrd07",
-   "asmGrd08",
-   "asmGrd09",
-   "asmGrd24",
-   "clCd",
-   "clCdNm",
-   "yadmNm",
-   "ykiho"
-  ],
   "hira_nonpay": [
    "adtEndDd",
    "adtFrDd",
@@ -128,6 +121,39 @@
    "urlAddr",
    "yadmNm",
    "yadmNpayCdNm",
+   "ykiho"
+  ],
+  "hira_asm": [
+   "addr",
+   "asmGrd07",
+   "asmGrd08",
+   "asmGrd09",
+   "asmGrd16",
+   "asmGrd17",
+   "asmGrd23",
+   "asmGrd24",
+   "clCd",
+   "clCdNm",
+   "yadmNm",
+   "ykiho"
+  ],
+  "hira_excellent": [
+   "asmGrd",
+   "asmGrdNm",
+   "asmNm",
+   "yadmNm",
+   "ykiho"
+  ],
+  "hira_car": [
+   "addr",
+   "clCdNm",
+   "emdongNm",
+   "sgguCdNm",
+   "sidoCdNm",
+   "telno",
+   "xaxsWgs84Cordnt",
+   "yadmNm",
+   "yaxsWgs84Cordnt",
    "ykiho"
   ]
  },

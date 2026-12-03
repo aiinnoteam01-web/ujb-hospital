@@ -52,6 +52,16 @@ jobs:
         if: steps.collect.outcome == 'failure'
         run: |
           echo "::warning::수집에 실패해 이전 데이터를 유지했습니다. web/data/status.json 의 errors 를 확인하세요."
+      - name: 지도 키 넣기 (저장소에는 남기지 않음)
+        env:
+          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
+        run: |
+          if [ -n "$VWORLD_KEY" ]; then
+            printf 'window.VWORLD_KEY = "%s";\n' "$VWORLD_KEY" > web/config.js
+            echo "지도 키를 넣었습니다."
+          else
+            echo "::warning::VWORLD_KEY 비밀값이 없어 지도 없이 배포합니다."
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

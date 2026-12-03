@@ -219,7 +219,7 @@ def old_nonpay():
 
 def nonpay_of(ykiho):
     items = call_all(f"{HIRA}/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList", {"ykiho": ykiho},
-                     rows=1000, max_pages=4, timeout=90, tries=2)
+                     rows=500, max_pages=8, timeout=90, tries=2)
     agg = {}  # 같은 항목을 여러 가격으로 신고한 경우 최저~최고로 묶음
     for it in items:
         name, amt = pick(it, FIELD["np_item"]), digits(str(pick(it, FIELD["np_amt"])))
@@ -230,23 +230,35 @@ def nonpay_of(ykiho):
 
 
 def collect_nonpay(places):
-    """병원급 40여 곳을 8곳씩 동시에 호출 (한 곳씩 차례로 부르면 20분 이상 걸림)."""
+    """병원급 40여 곳: 먼저 4곳씩 동시에 부르고, 실패한 곳(504 등)만 한 곳씩 다시 부름."""
     targets = [p for p in places if p["ykiho"] and is_hospital_level(p["level"])]
     prev = old_nonpay()
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    failed = []
+
+    def take(p, items, np):
+        p["np"] = np
+        if items and "hira_nonpay" not in status["samples"]:
+            sample("hira_nonpay", items)
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
         futures = [(p, ex.submit(nonpay_of, p["ykiho"])) for p in targets]
-        n = kept = 0
         for p, f in futures:
             try:
-                items, p["np"] = f.result()
-                if items and "hira_nonpay" not in status["samples"]:
-                    sample("hira_nonpay", items)
-            except Exception as e:
-                p["np"] = prev.get(p["id"], [])
-                kept += 1 if p["np"] else 0
-                status["errors"].append(f"비급여 {p['name']}: {e}" + (" → 지난 자료 유지" if p["np"] else ""))
-            n += 1 if p["np"] else 0
-    status["counts"]["with_nonpay"] = n
+                take(p, *f.result())
+            except Exception:
+                failed.append(p)
+    retried = len(failed)
+    kept = 0
+    for p in failed:  # 서버가 바쁠 때 실패한 곳은 혼자 다시 호출
+        time.sleep(3)
+        try:
+            take(p, *nonpay_of(p["ykiho"]))
+        except Exception as e:
+            p["np"] = prev.get(p["id"], [])
+            kept += 1 if p["np"] else 0
+            status["errors"].append(f"비급여 {p['name']}: {e}" + (" → 지난 자료 유지" if p["np"] else ""))
+    status["counts"]["with_nonpay"] = sum(1 for p in targets if p["np"])
+    status["counts"]["nonpay_retried"] = retried
     status["counts"]["nonpay_kept_old"] = kept
 
 
@@ -320,13 +332,60 @@ def fill_dongs(places):
 
 
 def collect_holidays():
+    """특일 정보: 해마다 한 번에 받고, 안 되면 달별로 받음."""
     days = []
     for y in (NOW.year, NOW.year + 1):
-        for m in range(1, 13):
-            _, items, _ = call(f"{KASI}/getRestDeInfo", {"solYear": str(y), "solMonth": f"{m:02d}", "numOfRows": 50})
-            days += [f"{i['locdate'][:4]}-{i['locdate'][4:6]}-{i['locdate'][6:]}" for i in items if i.get("isHoliday") == "Y" and i.get("locdate")]
-    status["counts"]["holidays"] = len(days)
+        try:
+            _, items, _ = call(f"{KASI}/getRestDeInfo", {"solYear": str(y), "numOfRows": 100}, timeout=20)
+        except Exception:
+            items = []
+        if not items:
+            items = []
+            for m in range(1, 13):
+                items += call(f"{KASI}/getRestDeInfo", {"solYear": str(y), "solMonth": f"{m:02d}", "numOfRows": 50}, timeout=20)[1]
+        days += [f"{i['locdate'][:4]}-{i['locdate'][4:6]}-{i['locdate'][6:]}" for i in items if i.get("isHoliday") == "Y" and i.get("locdate")]
+    status["counts"]["holidays"] = len(set(days))
     return sorted(set(days))
+
+
+# ---------------------------------------------------------------- 주기 (자주 안 바뀌는 자료는 가끔만 받음)
+FULL = os.environ.get("FULL_RUN", "") == "1"   # Actions 화면에서 '전부 받기'로 실행한 경우
+# 단계 이름: (주기, 이 단계가 채우는 항목)
+CYCLE = {
+    "비급여": ("monthly", ["np"]),
+    "병원평가": ("weekly", ["grades"]),
+    "우수기관": ("weekly", ["good"]),
+    "자동차보험": ("weekly", ["car"]),
+}
+
+
+def load_old():
+    try:
+        return json.load(open(os.path.join(OUT, "places.json"), encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def is_due(step, fetched):
+    """매월 1일 이후 첫 실행(monthly), 매주 월요일 이후 첫 실행(weekly)에 받음. 전부 받기면 항상."""
+    if FULL or step not in CYCLE:
+        return True
+    last = fetched.get(step)
+    if not last:
+        return True
+    today = NOW.date()
+    start = today.replace(day=1) if CYCLE[step][0] == "monthly" else today - timedelta(days=today.weekday())
+    return last < start.isoformat()
+
+
+def reuse(step, places, old_by_id):
+    """받지 않거나 실패한 단계는 지난번 값을 그대로 씀."""
+    for p in places:
+        o = old_by_id.get(p["id"])
+        if o:
+            for f in CYCLE[step][1]:
+                if f in o:
+                    p[f] = o[f]
 
 
 def main():
@@ -342,18 +401,36 @@ def main():
         json.dump(status, open(os.path.join(OUT, "status.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         log(f"핵심 자료 실패 — 기존 places.json 유지: {e}")
         sys.exit(1)
+    old = load_old()
+    old_by_id = {p["id"]: p for p in old.get("places", [])}
+    fetched = dict(old.get("fetched", {}))
+    log("수집 방식: " + ("전부 받기" if FULL else "주기별 받기 (비급여 매월, 평가·우수기관·자동차보험 매주)"))
     for step, fn in [("심평원 연결", lambda: link_hira(places)), ("비급여", lambda: collect_nonpay(places)),
                      ("병원평가", lambda: collect_asm(places)), ("우수기관", lambda: collect_excellent(places)),
                      ("자동차보험", lambda: collect_car(places)), ("동 보완", lambda: fill_dongs(places))]:
+        if not is_due(step, fetched):
+            reuse(step, places, old_by_id)
+            status["notes"].append(f"{step}: 이번에는 받지 않고 {fetched.get(step)} 자료 사용")
+            log(f"건너뜀: {step} (지난 자료 사용, {fetched.get(step)} 받음)")
+            continue
         t0 = time.time()
         try:
             fn()
+            if step in CYCLE:
+                fetched[step] = NOW.date().isoformat()
             log(f"완료: {step} ({time.time() - t0:.0f}초)")
         except Exception as e:
-            status["errors"].append(f"{step}: {e}")
+            if step in CYCLE:
+                reuse(step, places, old_by_id)
+            status["errors"].append(f"{step}: {e}" + (" → 지난 자료 유지" if step in CYCLE else ""))
             log(f"실패(계속 진행): {step} — {e}")
+    for step in CYCLE:  # 화면 확인용 개수 (받지 않은 단계도 포함)
+        f = CYCLE[step][1][0]
+        status["counts"][{"np": "with_nonpay", "grades": "with_grades", "good": "excellent", "car": "car"}[f]] = sum(1 for p in places if p.get(f))
+    t0 = time.time()
     try:
         holidays = collect_holidays()
+        log(f"완료: 공휴일 ({time.time() - t0:.0f}초)")
     except Exception as e:
         status["errors"].append(f"공휴일: {e}")
         holidays = []
@@ -361,7 +438,7 @@ def main():
     for p in places:
         p.pop("ykiho", None)
     data = {
-        "updated": NOW.strftime("%Y-%m-%d %H:%M"), "holidays": holidays, "np_groups": NP_GROUPS,
+        "updated": NOW.strftime("%Y-%m-%d %H:%M"), "fetched": fetched, "holidays": holidays, "np_groups": NP_GROUPS,
         "dongs": sorted({p["dong"] for p in places if p["dong"] and p["dong"] != "기타"}), "places": places,
     }
     json.dump(data, open(os.path.join(OUT, "places.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

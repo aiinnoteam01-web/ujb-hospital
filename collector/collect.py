@@ -150,8 +150,18 @@ def hours(item):
 
 # ---------------------------------------------------------------- 1. 핵심: 병·의원, 약국 (국립중앙의료원)
 def collect_core():
-    hosp = call_all(f"{NMC}/HsptlAsembySearchService/getHsptlMdcncListInfoInqire", {"Q0": SIDO, "Q1": SIGUNGU})
-    phar = call_all(f"{NMC}/ErmctInsttInfoInqireService/getParmacyListInfoInqire", {"Q0": SIDO, "Q1": SIGUNGU})
+    def fetch(url, what):
+        """서버가 가끔 0건을 돌려주므로 0건이면 30초 간격으로 3번까지 다시 받음."""
+        for i in range(4):
+            rows = call_all(url, {"Q0": SIDO, "Q1": SIGUNGU})
+            if rows:
+                return rows
+            if i < 3:
+                log(f"{what} 0건 → 30초 뒤 다시 받기 ({i + 1}/3)")
+                time.sleep(30)
+        return []
+    hosp = fetch(f"{NMC}/HsptlAsembySearchService/getHsptlMdcncListInfoInqire", "병·의원")
+    phar = fetch(f"{NMC}/ErmctInsttInfoInqireService/getParmacyListInfoInqire", "약국")
     sample("nmc_hospital", hosp)
     sample("nmc_pharmacy", phar)
     status["counts"]["nmc_hospital"] = len(hosp)

@@ -161,12 +161,17 @@
   // ---------- 진료안내서 ----------
   let MAP = null;
   function secTime(p) {
-    const q = encodeURIComponent(`${p.name} ${p.addr.replace(/\s*\(.*\)\s*$/, "")}`);
+    // 길찾기: 상호+주소를 함께 넘기면 검색이 안 되므로 따로 넘김
+    const road = (p.addr || "").replace(/\s*\(.*$/, "").replace(/,.*$/, "").trim();  // "경기도 의정부시 동일로 712"
+    const naver = `https://map.naver.com/p/search/${encodeURIComponent(road || p.name)}`;     // 네이버: 도로명 주소로 위치 검색
+    const kakao = p.lat && p.lng
+      ? `https://map.kakao.com/link/to/${encodeURIComponent(p.name.replace(/,/g, " "))},${p.lat},${p.lng}`  // 카카오: 좌표로 바로 길찾기(도착지)
+      : `https://map.kakao.com/link/search/${encodeURIComponent(road || p.name)}`;
     const rows = DAYKEY.map(([k, d]) => { const h = p.hours && p.hours[k]; return `<tr${k === NOW.key ? ' class="hl"' : ""}><td>${d}${k === NOW.key ? " (오늘)" : ""}</td><td>${h ? `${hm(h[0])} ~ ${hm(h[1])}` : "휴진 또는 정보 없음"}</td></tr>`; }).join("");
     const mapBox = KEY && p.lat ? `<div id="vmap" class="vmap" role="region" aria-label="${esc(p.name)} 위치 지도"></div>` : `<p class="nomap">${p.lat ? "지도 키가 설정되지 않아 지도를 표시하지 않습니다." : "좌표 정보가 없어 지도를 표시하지 못했습니다."} 아래 길찾기를 이용하세요.</p>`;
     return `<table class="t"><tbody><tr><th>오늘 진료</th><td><b>${esc(until(p))}</b></td><th>전화</th><td>${p.tel ? `<a href="tel:${esc(p.tel.replace(/[^0-9]/g, ""))}"><b>${esc(p.tel)}</b></a>` : "-"}</td></tr></tbody></table>
       ${mapBox}
-      <div class="ext"><a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버지도 길찾기 ↗</a><a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵 길찾기 ↗</a></div>
+      <div class="ext"><a href="${naver}" target="_blank" rel="noopener">네이버지도 길찾기 ↗</a><a href="${kakao}" target="_blank" rel="noopener">카카오맵 길찾기 ↗</a></div>
       <div class="scroll"><table class="t"><thead><tr><th>요일</th><th>진료시간</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function secPrice(p) {

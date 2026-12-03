@@ -13,9 +13,9 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
+concurrency:            # 연달아 저장하면 앞선 실행은 취소하고 마지막 것만 돌림
+  group: update
+  cancel-in-progress: true
 
 jobs:
   collect:
@@ -32,9 +32,14 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
         run: python collector/collect.py
       - name: 수집 결과 저장 (변경이 있을 때만)
+        continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp -r web/data /tmp/newdata
+          git fetch origin main
+          git reset --hard origin/main      # 수집 중에 올라온 최신 코드 위에
+          cp -r /tmp/newdata/. web/data/    # 새 데이터만 얹어서 저장
           git add web/data
           if git diff --cached --quiet; then echo "변경 없음"; else git commit -m "데이터 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') [skip ci]" && git push; fi
       - name: 수집 실패 알림

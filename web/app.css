@@ -124,6 +124,7 @@ dialog{overflow-x:hidden}
   .d-stamp{width:52px;height:52px;top:14px;right:auto;left:14px;font-size:13px}
   .t{font-size:14px}
   .t th,.t td{padding:6px 8px;white-space:nowrap}
+  .t td:first-child{white-space:normal;min-width:150px}
   .d-title{font-size:21px;letter-spacing:10px}
   .d-table th{width:70px}
 }

@@ -6,6 +6,7 @@
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const won = (n) => (n == null ? "-" : `${Math.round(n).toLocaleString("ko-KR")}원`);
+  const wonRange = (x) => (x.max ? `${won(x.amt)} ~ ${won(x.max)}` : won(x.amt)); // 같은 항목 여러 가격 신고 시 최저~최고
   const KEY = String(window.VWORLD_KEY || "").trim(); // config.js
   const PAGE = 30;
   const DAY =["일", "월", "화", "수", "목", "금", "토"];
@@ -38,7 +39,10 @@
   const closeRank = (p) => { const h = today(p); if (!h) return -1; const s = +h[0], e = +h[1]; return e <= s ? e + 2400 : e; };
 
   // ---------- 비급여 · 평가 ----------
-  function npOf(p, g) { const m = (p.np || []).filter((x) => x.item.includes(g)).sort((a, b) => a.amt - b.amt); return m[0] || null; }
+  // 비급여 항목: 화면 이름(label) ↔ 심평원 표준 항목명(item). 정확히 같은 항목끼리만 비교합니다.
+  const npItem = (label) => { const g = (DATA.np_groups || []).find((x) => (x.label || x) === label); return g ? (g.item || g) : label; };
+  function npOf(p, label) { const it = npItem(label); return (p.np || []).find((x) => x.item === it) || null; }
+  const prettyItem = (s) => String(s).replace(/\//g, " › ");
   function median(arr) { if (!arr.length) return null; const a = [...arr].sort((x, y) => x - y), i = Math.floor(a.length / 2); return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2; }
   function cmp(v, med) {
     if (v == null || med == null) return null;
@@ -90,8 +94,7 @@
       note = "병원급 이상 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 동네 의원은 자료에 없습니다.";
     } else if (S.tab === "grade") {
       const gs = all.map((p) => gradeOf(p, S.asm));
-      const yrs = gs.map((g) => g.year).filter(Boolean).sort();
-      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["우수기관", `${all.filter((p) => p.good).length}곳`], ["평가 시기", yrs.length ? `${yrs[yrs.length - 1]}` : "-"]];
+      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["우수기관", `${all.filter((p) => p.good).length}곳`], ["등급제외", `${gs.filter((g) => g.grade === "등급제외").length}곳`]];
       note = "심평원 평가 결과를 그대로 옮겼습니다. 순위가 아니며, 평가 대상이 아닌 기관은 목록에 나오지 않습니다.";
     } else {
       const P = DATA.places, open = P.filter(isOpen);
@@ -113,7 +116,7 @@
   function renderConds() {
     let h = "";
     if (S.tab === "now") h = `<div class="grp" role="group" aria-label="종류"><span class="lbl">종류</span>${chips("kind", ["전체", "병·의원", "약국", "응급실"], S.kind)}</div><button type="button" class="chip" data-car="1" aria-pressed="${S.car}">자동차보험 진료만</button>`;
-    if (S.tab === "price") h = `<div class="grp" role="group" aria-label="비급여 항목"><span class="lbl">항목</span>${chips("np", DATA.np_groups, S.np)}</div>`;
+    if (S.tab === "price") h = `<div class="grp" role="group" aria-label="비급여 항목"><span class="lbl">항목</span>${chips("np", DATA.np_groups.map((g) => g.label || g), S.np)}</div>`;
     if (S.tab === "grade") { const items = asmItems(); h = items.length ? `<div class="grp" role="group" aria-label="평가 항목"><span class="lbl">평가 항목</span>${chips("asm", items, S.asm)}</div>` : ""; }
     $("#conds").innerHTML = h;
   }
@@ -121,7 +124,7 @@
     let a, b, tags;
     if (S.tab === "price") {
       const it = npOf(p, S.np), c = cmp(it.amt, MED);
-      a = [it.item, "비급여 항목"]; b = [won(it.amt), "신고 가격"]; tags = c ? stamp(c[0], c[1]) : "";
+      a = [S.np, "비급여 항목"]; b = [wonRange(it), it.max ? "신고 가격(최저~최고)" : "신고 가격"]; tags = c ? stamp(c[0], c[1]) : "";
     } else if (S.tab === "grade") {
       const g = gradeOf(p, S.asm);
       a = [S.asm, "평가 항목"]; b = [g.grade, "등급"]; tags = p.good ? stamp("s-good", "우수기관") : "";
@@ -170,20 +173,21 @@
     if (!(p.np || []).length) return `<p class="muted">이곳은 심평원 비급여 가격 자료(병원급 이상)에 없습니다. 가격은 기관에 직접 문의하세요.</p>`;
     const meds = new Map();
     for (const q of DATA.places) for (const x of q.np || []) { if (!meds.has(x.item)) meds.set(x.item, []); meds.get(x.item).push(x.amt); }
-    const items = [...p.np].sort((a, b) => (S.np && b.item.includes(S.np)) - (S.np && a.item.includes(S.np)) || a.item.localeCompare(b.item, "ko"));
+    const cur = S.np ? npItem(S.np) : null;
+    const items = [...p.np].sort((a, b) => (b.item === cur) - (a.item === cur) || a.item.localeCompare(b.item, "ko"));
     return `<div class="scroll"><table class="t"><thead><tr><th>항목</th><th>이 병원</th><th>의정부 중간값</th><th>비교</th></tr></thead><tbody>${items.map((x) => {
-      const m = median(meds.get(x.item) || []), c = cmp(x.amt, m), hl = S.from === "price" && S.np && x.item.includes(S.np);
-      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(x.item)}</td><td>${won(x.amt)}</td><td>${won(m)}</td><td>${c ? stamp(c[0], c[1]) : "-"}</td></tr>`;
-    }).join("")}</tbody></table></div><p class="muted">※ 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 비교는 같은 항목을 신고한 의정부 기관들의 중간값 기준입니다.</p>`;
+      const m = median(meds.get(x.item) || []), c = cmp(x.amt, m), hl = S.from === "price" && x.item === cur;
+      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(prettyItem(x.item))}</td><td>${wonRange(x)}</td><td>${won(m)}</td><td>${c ? stamp(c[0], c[1]) : "-"}</td></tr>`;
+    }).join("")}</tbody></table></div><p class="muted">※ 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 비교는 같은 항목을 신고한 의정부 기관들의 중간값 기준이며, 여러 가격을 신고한 경우 최저가로 비교합니다.</p>`;
   }
   function secGrade(p) {
     const items = asmItems();
     const rows = (items.length ? items : (p.grades || []).map((g) => g.item)).map((it) => {
       const g = gradeOf(p, it), hl = S.from === "grade" && it === S.asm;
-      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(it)}</td><td>${g ? esc(g.grade) : '<span class="muted">평가 대상 아님</span>'}</td><td>${g && g.year ? esc(g.year) : "-"}</td></tr>`;
+      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(it)}</td><td>${g ? esc(g.grade) : '<span class="muted">평가 대상 아님</span>'}</td></tr>`;
     }).join("");
-    return `<div class="scroll"><table class="t"><thead><tr><th>평가 항목</th><th>등급</th><th>평가 시기</th></tr></thead><tbody>${rows || '<tr><td colspan="3">평가 자료가 없습니다.</td></tr>'}</tbody></table></div>
-      <p class="muted">※ '평가 대상 아님'은 나쁜 결과를 뜻하지 않습니다. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
+    return `<div class="scroll"><table class="t"><thead><tr><th>평가 항목</th><th>등급</th></tr></thead><tbody>${rows || '<tr><td colspan="2">평가 자료가 없습니다.</td></tr>'}</tbody></table></div>
+      <p class="muted">※ '평가 대상 아님'·'등급제외'는 나쁜 결과를 뜻하지 않습니다. 평가 시기는 심평원 원문에서 확인하세요. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
   }
   const secCar = (p) => `<p><b>${p.car ? "자동차보험 진료(청구) 기관입니다." : "자동차보험 진료기관 목록에서 찾지 못했습니다. 진료 전 기관에 확인하세요."}</b></p><p class="muted">※ 심평원 자동차보험 진료(청구)기관 목록 기준</p>`;
   const SEC = { time: ["진료시간·위치", secTime], price: ["비급여 가격", secPrice], grade: ["평가 결과", secGrade], car: ["자동차보험", secCar] };
@@ -193,7 +197,7 @@
     const dlg = $("#detail"), order = ORDER[S.from] || ORDER.now;
     dlg.innerHTML = `<button type="button" class="d-close" aria-label="닫기">✕</button><div class="d-stamp" aria-hidden="true">확인</div>
       <h2 class="d-title" id="d-title">진료안내서</h2>
-      <table class="d-table"><tbody><tr><th>기관명</th><td class="d-name">${esc(p.name)}</td></tr><tr><th>소재지</th><td>${esc(p.addr)}</td></tr><tr><th>종별</th><td>${esc(p.level)} · ${esc(p.dept)} · ${esc(p.dong)}</td></tr></tbody></table>
+      <table class="d-table"><tbody><tr><th>기관명</th><td class="d-name">${esc(p.name)}</td></tr><tr><th>소재지</th><td>${esc(p.addr)}</td></tr><tr><th>종별</th><td>${esc([p.level, p.dept !== p.level ? p.dept : "", p.dong].filter(Boolean).join(" · "))}</td></tr></tbody></table>
       <nav class="d-nav" aria-label="안내서 구역">${order.map((k, i) => `<a href="#sec-${k}"${i === 0 ? ' class="first"' : ""}>${i + 1}. ${SEC[k][0]}</a>`).join("")}</nav>
       ${order.map((k, i) => `<section class="d-sec" id="sec-${k}"><h3>${i + 1}. ${SEC[k][0]}</h3>${SEC[k][1](p)}</section>`).join("")}
       <button type="button" class="d-done">닫 기</button>`;
@@ -234,7 +238,8 @@
   // ---------- 시작 ----------
   fetch("data/places.json", { cache: "no-cache" }).then((r) => r.json()).then((j) => {
     DATA = Object.assign(DATA, j);
-    const g = DATA.np_groups.find((x) => DATA.places.some((p) => npOf(p, x))); S.np = g || DATA.np_groups[0] || null;
+    const labels = DATA.np_groups.map((g) => g.label || g);
+    S.np = labels.find((l) => DATA.places.some((p) => npOf(p, l))) || labels[0] || null;
     S.asm = asmItems()[0] || null;
     draw();
     setInterval(draw, 60 * 1000);

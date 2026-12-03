@@ -8,6 +8,7 @@ GitHub Actions 에서 하루 한 번 실행되어 web/data/places.json 과 web/d
 - 응답 항목 이름은 status.json 의 'samples' 에 기록해 두어, 이름이 다르면 FIELD 표만 고치면 됩니다.
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 
@@ -49,13 +50,13 @@ def log(msg):
     print(msg, flush=True)
 
 
-def call(url, params, tries=3):
+def call(url, params, tries=3, timeout=40):
     """공공데이터 API 호출 → (header 결과코드, item 목록, totalCount)."""
     q = urllib.parse.urlencode({"serviceKey": KEY, **params})
     last = None
     for i in range(tries):
         try:
-            with urllib.request.urlopen(f"{url}?{q}", timeout=40) as r:
+            with urllib.request.urlopen(f"{url}?{q}", timeout=timeout) as r:
                 text = r.read().decode("utf-8", "replace").strip()
             return parse(text)
         except Exception as e:  # 네트워크 일시 오류는 재시도
@@ -83,10 +84,10 @@ def parse(text):
     return root.findtext(".//resultCode"), items, int(total) if total and total.isdigit() else len(items)
 
 
-def call_all(url, params, rows=1000, max_pages=10):
+def call_all(url, params, rows=1000, max_pages=10, **kw):
     out, page = [], 1
     while page <= max_pages:
-        code, items, total = call(url, {**params, "numOfRows": rows, "pageNo": page})
+        code, items, total = call(url, {**params, "numOfRows": rows, "pageNo": page}, **kw)
         out += items
         if len(out) >= total or not items:
             break
@@ -207,26 +208,46 @@ def is_hospital_level(level):
 
 
 # ---------------------------------------------------------------- 3. 비급여 (병원급만, 기관별 호출)
+def old_nonpay():
+    """지난번 places.json 의 비급여 값 (이번 호출이 실패한 병원은 이 값을 그대로 씀)."""
+    try:
+        old = json.load(open(os.path.join(OUT, "places.json"), encoding="utf-8"))
+        return {p["id"]: p.get("np", []) for p in old.get("places", []) if p.get("np")}
+    except Exception:
+        return {}
+
+
+def nonpay_of(ykiho):
+    items = call_all(f"{HIRA}/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList", {"ykiho": ykiho},
+                     rows=1000, max_pages=4, timeout=90, tries=2)
+    agg = {}  # 같은 항목을 여러 가격으로 신고한 경우 최저~최고로 묶음
+    for it in items:
+        name, amt = pick(it, FIELD["np_item"]), digits(str(pick(it, FIELD["np_amt"])))
+        if name and amt:
+            lo, hi = agg.get(name, (int(amt), int(amt)))
+            agg[name] = (min(lo, int(amt)), max(hi, int(amt)))
+    return items, [{"item": k, "amt": lo, **({"max": hi} if hi > lo else {})} for k, (lo, hi) in agg.items()]
+
+
 def collect_nonpay(places):
-    n = 0
-    for p in places:
-        if not (p["ykiho"] and is_hospital_level(p["level"])):
-            continue
-        try:
-            items = call_all(f"{HIRA}/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList", {"ykiho": p["ykiho"]}, rows=500, max_pages=4)
-            if items and "hira_nonpay" not in status["samples"]:
-                sample("hira_nonpay", items)
-            agg = {}  # 같은 항목을 여러 가격으로 신고한 경우 최저~최고로 묶음
-            for it in items:
-                name, amt = pick(it, FIELD["np_item"]), digits(str(pick(it, FIELD["np_amt"])))
-                if name and amt:
-                    lo, hi = agg.get(name, (int(amt), int(amt)))
-                    agg[name] = (min(lo, int(amt)), max(hi, int(amt)))
-            p["np"] = [{"item": k, "amt": lo, **({"max": hi} if hi > lo else {})} for k, (lo, hi) in agg.items()]
+    """병원급 40여 곳을 8곳씩 동시에 호출 (한 곳씩 차례로 부르면 20분 이상 걸림)."""
+    targets = [p for p in places if p["ykiho"] and is_hospital_level(p["level"])]
+    prev = old_nonpay()
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futures = [(p, ex.submit(nonpay_of, p["ykiho"])) for p in targets]
+        n = kept = 0
+        for p, f in futures:
+            try:
+                items, p["np"] = f.result()
+                if items and "hira_nonpay" not in status["samples"]:
+                    sample("hira_nonpay", items)
+            except Exception as e:
+                p["np"] = prev.get(p["id"], [])
+                kept += 1 if p["np"] else 0
+                status["errors"].append(f"비급여 {p['name']}: {e}" + (" → 지난 자료 유지" if p["np"] else ""))
             n += 1 if p["np"] else 0
-        except Exception as e:
-            status["errors"].append(f"비급여 {p['name']}: {e}")
     status["counts"]["with_nonpay"] = n
+    status["counts"]["nonpay_kept_old"] = kept
 
 
 # ---------------------------------------------------------------- 4. 병원평가·우수기관 (전국 목록을 쪽 단위로 받아 의정부 기관만 사용)

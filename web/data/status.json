@@ -1,23 +1,17 @@
 {
  "ok": true,
- "run_at": "2026-12-03T17:36:40+09:00",
+ "run_at": "2026-12-04T07:02:37+09:00",
  "counts": {
   "nmc_hospital": 627,
   "nmc_pharmacy": 225,
   "hira_hospital": 623,
   "hira_linked": 625,
-  "nonpay_expired_rows": 0,
-  "with_nonpay": 40,
-  "nonpay_retried": 9,
-  "nonpay_kept_old": 0,
-  "hira_asm_rows": 37385,
-  "with_grades": 316,
-  "hira_excellent_rows": 6790,
-  "excellent": 53,
-  "hira_car_rows": 27276,
-  "car": 213,
   "dong_from_neighbor": 31,
   "dong_unknown": 0,
+  "with_nonpay": 40,
+  "with_grades": 316,
+  "excellent": 53,
+  "car": 213,
   "holidays": 46,
   "places": 852
  },
@@ -105,78 +99,13 @@
    "telno",
    "yadmNm",
    "ykiho"
-  ],
-  "hira_nonpay": [
-   "adtEndDd",
-   "adtFrDd",
-   "clCd",
-   "clCdNm",
-   "curAmt",
-   "npayCd",
-   "npayKorNm",
-   "sgguCd",
-   "sgguCdNm",
-   "sidoCd",
-   "sidoCdNm",
-   "sno",
-   "urlAddr",
-   "yadmNm",
-   "yadmNpayCdNm",
-   "ykiho"
-  ],
-  "hira_asm": [
-   "addr",
-   "asmGrd07",
-   "asmGrd08",
-   "asmGrd09",
-   "asmGrd16",
-   "asmGrd17",
-   "asmGrd23",
-   "asmGrd24",
-   "clCd",
-   "clCdNm",
-   "yadmNm",
-   "ykiho"
-  ],
-  "hira_excellent": [
-   "asmGrd",
-   "asmGrdNm",
-   "asmNm",
-   "yadmNm",
-   "ykiho"
-  ],
-  "excellent_names": {
-   "폐렴": "폐렴",
-   "만성폐쇄성폐질환": "만성폐쇄성폐질환",
-   "폐암": "폐암",
-   "관상동맥우회술": "관상동맥우회술",
-   "급성기 뇌졸중": "급성기뇌졸중",
-   "위암": "위암",
-   "유방암": "유방암",
-   "대장암": "대장암",
-   "요양병원": "요양병원",
-   "천식": "천식",
-   "고혈압·당뇨병": "고혈압·당뇨병"
-  },
-  "excellent_grades": {
-   "2회연속": 2641,
-   "최근우수": 2191,
-   "3회연속": 1958
-  },
-  "hira_car": [
-   "addr",
-   "clCdNm",
-   "emdongNm",
-   "sgguCdNm",
-   "sidoCdNm",
-   "telno",
-   "xaxsWgs84Cordnt",
-   "yadmNm",
-   "yaxsWgs84Cordnt",
-   "ykiho"
   ]
  },
  "notes": [
-  "심평원 연결 625/627곳 (100%)"
+  "심평원 연결 625/627곳 (100%)",
+  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용",
+  "병원평가: 이번에는 받지 않고 2026-12-03 자료 사용",
+  "우수기관: 이번에는 받지 않고 2026-12-03 자료 사용",
+  "자동차보험: 이번에는 받지 않고 2026-12-03 자료 사용"
  ]
 }

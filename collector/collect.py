@@ -312,8 +312,10 @@ def main():
     if not KEY:
         sys.exit("DATA_GO_KR_KEY 가 없습니다. 저장소 Settings → Secrets 에 등록하세요.")
     os.makedirs(OUT, exist_ok=True)
+    t0 = time.time()
     try:
         places = collect_core()
+        log(f"완료: 병·의원·약국 ({time.time() - t0:.0f}초)")
     except Exception as e:
         status["errors"].append(f"[핵심] {e}")
         json.dump(status, open(os.path.join(OUT, "status.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -322,9 +324,10 @@ def main():
     for step, fn in [("심평원 연결", lambda: link_hira(places)), ("비급여", lambda: collect_nonpay(places)),
                      ("병원평가", lambda: collect_asm(places)), ("우수기관", lambda: collect_excellent(places)),
                      ("자동차보험", lambda: collect_car(places)), ("동 보완", lambda: fill_dongs(places))]:
+        t0 = time.time()
         try:
             fn()
-            log(f"완료: {step}")
+            log(f"완료: {step} ({time.time() - t0:.0f}초)")
         except Exception as e:
             status["errors"].append(f"{step}: {e}")
             log(f"실패(계속 진행): {step} — {e}")

@@ -24,16 +24,23 @@ NMC = "https://apis.data.go.kr/B552657"
 HIRA = "https://apis.data.go.kr/B551182"
 KASI = "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService"
 
-# 응답 항목 이름 후보 (앞에서부터 찾음). 첫 수집 후 status.json 'samples' 를 보고 필요하면 고칩니다.
-FIELD = {
-    "np_item": ["npayKorNm", "npayItemNm", "itemNm", "korNm", "npayNm"],
-    "np_amt": ["curAmt", "amt", "npayAmt", "maxPrc", "prc"],
-    "asm_item": ["asmNm", "asmItemNm", "evlNm", "asmGrdItemNm"],
-    "asm_grade": ["asmGrd", "asmGrdNm", "grd", "grdNm"],
-    "asm_year": ["asmYr", "evlYr", "asmYm", "yr"],
-}
-# 화면에 고를 수 있게 보여 줄 비급여 항목 (이름에 이 글자가 들어 있으면 같은 항목으로 묶음)
-NP_GROUPS = ["도수치료", "MRI", "초음파", "1인실", "진단서"]
+# 비급여 응답 항목 이름 (2026-12 첫 수집에서 확인: npayKorNm, curAmt)
+FIELD = {"np_item": ["npayKorNm", "yadmNpayCdNm"], "np_amt": ["curAmt"]}
+# 화면에서 고르는 비급여 항목: 같은 이름(심평원 표준 항목명)끼리만 비교합니다.
+NP_GROUPS = [
+    {"label": "도수치료", "item": "이학요법료/도수치료"},
+    {"label": "허리 MRI", "item": "자기공명영상진단료(MRI-기본검사)/척추-요천추/일반"},
+    {"label": "어깨 MRI", "item": "자기공명영상진단료(MRI-기본검사)/근골격계-견관절/일반"},
+    {"label": "갑상선 초음파", "item": "초음파검사료(진단초음파)/두경부-경부 초음파/갑상선·부갑상선"},
+    {"label": "체외충격파", "item": "처치 및 수술료(근골)/체외충격파치료[근골격계질환]"},
+    {"label": "1인실", "item": "상급병실료/1인실"},
+    {"label": "진단서(일반)", "item": "제증명수수료/진단서/일반"},
+]
+# 심평원 병원평가 응답의 등급 칸 번호 → 평가 항목 (활용가이드 2025-02-19 기준)
+ASM = {"01": "급성기뇌졸중", "03": "혈액투석", "04": "의료급여정신과", "05": "수술부위 감염예방 항생제", "06": "관상동맥우회술",
+       "07": "급성상기도감염 항생제 처방률", "08": "주사제 처방률", "09": "약품목수", "10": "요양병원", "12": "대장암", "13": "위암",
+       "14": "유방암", "15": "폐암", "16": "천식", "17": "만성폐쇄성폐질환", "18": "폐렴", "19": "중환자실", "20": "신생아중환자실",
+       "21": "마취", "22": "정신건강 입원영역", "23": "급성하기도감염 항생제 처방률", "24": "고혈압·당뇨병"}
 
 status = {"ok": False, "run_at": NOW.isoformat(timespec="seconds"), "counts": {}, "errors": [], "samples": {}, "notes": []}
 
@@ -84,6 +91,8 @@ def call_all(url, params, rows=1000, max_pages=10):
         if len(out) >= total or not items:
             break
         page += 1
+    if len(out) < total:
+        status["notes"].append(f"{url.rsplit('/', 1)[-1]}: 전체 {total}건 중 {len(out)}건만 받음 (쪽 수 한도)")
     return out
 
 
@@ -197,52 +206,96 @@ def is_hospital_level(level):
     return any(k in (level or "") for k in ["병원", "종합"]) and "의원" not in (level or "")
 
 
-# ---------------------------------------------------------------- 3. 비급여·평가·우수기관
-def collect_hira_details(places):
-    np_n = asm_n = 0
-    first_np = first_asm = True
+# ---------------------------------------------------------------- 3. 비급여 (병원급만, 기관별 호출)
+def collect_nonpay(places):
+    n = 0
     for p in places:
-        if not p["ykiho"]:
+        if not (p["ykiho"] and is_hospital_level(p["level"])):
             continue
-        if is_hospital_level(p["level"]):
-            try:
-                _, items, _ = call(f"{HIRA}/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList", {"ykiho": p["ykiho"], "numOfRows": 500})
-                if first_np and items:
-                    sample("hira_nonpay", items); first_np = False
-                for it in items:
-                    name, amt = pick(it, FIELD["np_item"]), digits(str(pick(it, FIELD["np_amt"])))
-                    if name and amt:
-                        p["np"].append({"item": name, "amt": int(amt)})
-                np_n += 1 if p["np"] else 0
-            except Exception as e:
-                status["errors"].append(f"비급여 {p['name']}: {e}")
         try:
-            _, items, _ = call(f"{HIRA}/hospAsmInfoService1/getHospAsmInfo1", {"ykiho": p["ykiho"], "numOfRows": 100})
-            if first_asm and items:
-                sample("hira_asm", items); first_asm = False
+            items = call_all(f"{HIRA}/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList", {"ykiho": p["ykiho"]}, rows=500, max_pages=4)
+            if items and "hira_nonpay" not in status["samples"]:
+                sample("hira_nonpay", items)
+            agg = {}  # 같은 항목을 여러 가격으로 신고한 경우 최저~최고로 묶음
             for it in items:
-                item, grade = pick(it, FIELD["asm_item"]), pick(it, FIELD["asm_grade"])
-                if item and grade:
-                    p["grades"].append({"item": item, "grade": str(grade), "year": str(pick(it, FIELD["asm_year"]))})
-            asm_n += 1 if p["grades"] else 0
-            _, ex, _ = call(f"{HIRA}/exclInstHospAsmInfoService1/getExclInstHospAsmInfo1", {"ykiho": p["ykiho"], "numOfRows": 10})
-            p["good"] = len(ex) > 0
+                name, amt = pick(it, FIELD["np_item"]), digits(str(pick(it, FIELD["np_amt"])))
+                if name and amt:
+                    lo, hi = agg.get(name, (int(amt), int(amt)))
+                    agg[name] = (min(lo, int(amt)), max(hi, int(amt)))
+            p["np"] = [{"item": k, "amt": lo, **({"max": hi} if hi > lo else {})} for k, (lo, hi) in agg.items()]
+            n += 1 if p["np"] else 0
         except Exception as e:
-            status["errors"].append(f"평가 {p['name']}: {e}")
-        time.sleep(0.05)
-    status["counts"]["with_nonpay"] = np_n
-    status["counts"]["with_grades"] = asm_n
+            status["errors"].append(f"비급여 {p['name']}: {e}")
+    status["counts"]["with_nonpay"] = n
+
+
+# ---------------------------------------------------------------- 4. 병원평가·우수기관 (전국 목록을 쪽 단위로 받아 의정부 기관만 사용)
+def by_ykiho(places):
+    m = {}
+    for p in places:
+        if p["ykiho"]:
+            m.setdefault(p["ykiho"], []).append(p)
+    return m
+
+
+def grade_text(v):
+    v = (v or "").strip()
+    return f"{v}등급" if v.isdigit() else v
+
+
+def collect_asm(places):
+    ours = by_ykiho(places)
+    rows = call_all(f"{HIRA}/hospAsmInfoService1/getHospAsmInfo1", {}, rows=1000, max_pages=100)
+    sample("hira_asm", rows)
+    status["counts"]["hira_asm_rows"] = len(rows)
+    for r in rows:
+        for p in ours.get(r.get("ykiho"), []):
+            have = {g["item"] for g in p["grades"]}
+            for k, name in ASM.items():
+                g = grade_text(r.get(f"asmGrd{k}"))
+                if g and name not in have:
+                    p["grades"].append({"item": name, "grade": g, "year": ""})
+    status["counts"]["with_grades"] = sum(1 for p in places if p["grades"])
+
+
+def collect_excellent(places):
+    ours = by_ykiho(places)
+    rows = call_all(f"{HIRA}/exclInstHospAsmInfoService1/getExclInstHospAsmInfo1", {}, rows=1000, max_pages=50)
+    sample("hira_excellent", rows)
+    status["counts"]["hira_excellent_rows"] = len(rows)
+    for r in rows:
+        for p in ours.get(r.get("ykiho"), []):
+            p["good"] = True
+    status["counts"]["excellent"] = sum(1 for p in places if p["good"])
 
 
 def collect_car(places):
-    items = call_all(f"{HIRA}/adscDamtDmdAdmInqService1.1/getAdscDamtDmdAdmList1.1", {"sidoCd": "310000"}, max_pages=20)
-    sample("hira_car", items)
-    status["counts"]["hira_car_rows"] = len(items)
-    yk = {i.get("ykiho") for i in items if i.get("ykiho")}
-    names = {norm_name(i.get("yadmNm")) for i in items if i.get("yadmNm")}
+    rows = call_all(f"{HIRA}/adscDamtDmdAdmInqService1.1/getAdscDamtDmdAdmList1.1", {}, rows=1000, max_pages=80)
+    sample("hira_car", rows)
+    status["counts"]["hira_car_rows"] = len(rows)
+    yk = {r.get("ykiho") for r in rows if r.get("ykiho")}
     for p in places:
-        p["car"] = bool((p["ykiho"] and p["ykiho"] in yk) or (p["kind"] != "약국" and norm_name(p["name"]) in names))
+        p["car"] = bool(p["ykiho"] and p["ykiho"] in yk)
     status["counts"]["car"] = sum(1 for p in places if p["car"])
+
+
+# ---------------------------------------------------------------- 5. 주소에 동이 없는 곳(주로 약국): 300m 이내 가장 가까운 기관의 동을 따름
+def fill_dongs(places):
+    known = [p for p in places if p["dong"] != "기타" and p["lat"]]
+    fixed = 0
+    for p in places:
+        if p["dong"] != "기타" or not p["lat"]:
+            continue
+        best, bd = None, 1e9
+        for q in known:
+            d = ((p["lat"] - q["lat"]) * 111000) ** 2 + ((p["lng"] - q["lng"]) * 88000) ** 2
+            if d < bd:
+                best, bd = q, d
+        if best and bd <= 300 ** 2:
+            p["dong"] = best["dong"]
+            fixed += 1
+    status["counts"]["dong_from_neighbor"] = fixed
+    status["counts"]["dong_unknown"] = sum(1 for p in places if p["dong"] == "기타")
 
 
 def collect_holidays():
@@ -266,8 +319,9 @@ def main():
         json.dump(status, open(os.path.join(OUT, "status.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         log(f"핵심 자료 실패 — 기존 places.json 유지: {e}")
         sys.exit(1)
-    for step, fn in [("심평원 연결", lambda: link_hira(places)), ("비급여·평가", lambda: collect_hira_details(places)),
-                     ("자동차보험", lambda: collect_car(places))]:
+    for step, fn in [("심평원 연결", lambda: link_hira(places)), ("비급여", lambda: collect_nonpay(places)),
+                     ("병원평가", lambda: collect_asm(places)), ("우수기관", lambda: collect_excellent(places)),
+                     ("자동차보험", lambda: collect_car(places)), ("동 보완", lambda: fill_dongs(places))]:
         try:
             fn()
             log(f"완료: {step}")

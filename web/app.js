@@ -44,13 +44,19 @@
   function npOf(p, label) { const it = npItem(label); return (p.np || []).find((x) => x.item === it) || null; }
   const prettyItem = (s) => String(s).replace(/\//g, " › ");
   function median(arr) { if (!arr.length) return null; const a = [...arr].sort((x, y) => x - y), i = Math.floor(a.length / 2); return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2; }
-  function cmp(v, med) {
-    if (v == null || med == null) return null;
-    if (v <= med * 0.9) return ["s-low", "중간값보다 낮음"];
-    if (v >= med * 1.1) return ["s-high", "중간값보다 높음"];
-    return ["s-mid", "중간값과 비슷"];
+  // 병원별 판정: 신고 가격 범위(최저~최고) 전체를 의정부 중간값과 비교
+  function cmp(x, med) {
+    if (!x || med == null) return null;
+    const lo = x.amt, hi = x.max || x.amt;
+    if (hi <= med * 0.9) return ["s-low", "중간값보다 낮음"];
+    if (lo >= med * 1.1) return ["s-high", "중간값보다 높음"];
+    if (lo > med * 0.9 && hi < med * 1.1) return ["s-mid", "중간값과 비슷"];
+    return ["s-wide", "가격 폭 넓음"];
   }
   const gradeOf = (p, item) => (p.grades || []).find((g) => g.item === item);
+  const goods = (p) => (Array.isArray(p.good) ? p.good : []);          // 우수기관으로 선정된 평가 항목들
+  const isGood = (p, item) => goods(p).includes(item);
+  const gradeText = (g) => (g === "0등급" ? "등급 없음" : g);
   function asmItems() {
     const c = new Map();
     for (const p of DATA.places) for (const g of p.grades || []) c.set(g.item, (c.get(g.item) || 0) + 1);
@@ -60,7 +66,7 @@
   function statusStamps(p) {
     const out = [p.er ? stamp("s-er", "응급실") : isOpen(p) ? stamp("s-open", "진료 중") : stamp("s-closed", "지금 진료 안 함")];
     if (p.car) out.push(stamp("s-car", "자동차보험"));
-    if (p.good) out.push(stamp("s-good", "평가 우수"));
+    if (goods(p).length) out.push(stamp("s-good", `평가 우수 ${goods(p).length}개 항목`));
     return out.join("");
   }
 
@@ -90,11 +96,12 @@
     let tiles, note;
     if (S.tab === "price") {
       const v = all.map((p) => npOf(p, S.np).amt);
-      tiles = [[`${S.np} 신고 병원`, `${v.length}곳`], ["최저가", won(v.length ? Math.min(...v) : null)], ["중간값", won(median(v))], ["최고가", won(v.length ? Math.max(...v) : null)]];
-      note = "병원급 이상 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 동네 의원은 자료에 없습니다.";
+      const hi = all.map((p) => npOf(p, S.np).max || npOf(p, S.np).amt);
+      tiles = [["비교 병원", `${v.length}곳`], ["최저가", won(v.length ? Math.min(...v) : null)], ["중간값", won(median(v))], ["최고가", won(hi.length ? Math.max(...hi) : null)]];
+      note = `비교 병원 ${v.length}곳은 '${S.np}' 가격을 신고한 의정부 병원급 기관 수로, 중간값은 이 ${v.length}곳의 최저 신고가로 계산합니다. 병원마다 신고한 가격 범위 전체를 중간값과 견줘 판정합니다. 동네 의원은 자료에 없습니다.`;
     } else if (S.tab === "grade") {
       const gs = all.map((p) => gradeOf(p, S.asm));
-      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["우수기관", `${all.filter((p) => p.good).length}곳`], ["등급제외", `${gs.filter((g) => g.grade === "등급제외").length}곳`]];
+      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["이 항목 우수기관", `${all.filter((p) => isGood(p, S.asm)).length}곳`], ["등급제외·등급 없음", `${gs.filter((g) => g.grade === "등급제외" || gradeText(g.grade) === "등급 없음").length}곳`]];
       note = "심평원 평가 결과를 그대로 옮겼습니다. 순위가 아니며, 평가 대상이 아닌 기관은 목록에 나오지 않습니다.";
     } else {
       const P = DATA.places, open = P.filter(isOpen);
@@ -123,11 +130,11 @@
   function row(p, i) {
     let a, b, tags;
     if (S.tab === "price") {
-      const it = npOf(p, S.np), c = cmp(it.amt, MED);
+      const it = npOf(p, S.np), c = cmp(it, MED);
       a = [S.np, "비급여 항목"]; b = [wonRange(it), it.max ? "신고 가격(최저~최고)" : "신고 가격"]; tags = c ? stamp(c[0], c[1]) : "";
     } else if (S.tab === "grade") {
       const g = gradeOf(p, S.asm);
-      a = [S.asm, "평가 항목"]; b = [g.grade, "등급"]; tags = p.good ? stamp("s-good", "우수기관") : "";
+      a = [S.asm, "평가 항목"]; b = [gradeText(g.grade), "등급"]; tags = isGood(p, S.asm) ? stamp("s-good", "이 항목 우수기관") : "";
     } else { a = [p.dept, "진료과목"]; b = [until(p), "오늘 진료"]; tags = statusStamps(p); }
     return `<button type="button" class="row" data-id="${esc(p.id)}"><span class="no">${String(i + 1).padStart(2, "0")}</span>
       <span class="nm"><b>${esc(p.name)}</b><span>${esc(p.dong)} · ${esc(p.level)} · ${esc(p.addr)}</span></span>
@@ -176,23 +183,24 @@
   }
   function secPrice(p) {
     if (!(p.np || []).length) return `<p class="muted">이곳은 심평원 비급여 가격 자료(병원급 이상)에 없습니다. 가격은 기관에 직접 문의하세요.</p>`;
-    const meds = new Map();
+    const meds = new Map();  // 항목별 의정부 병원들의 최저 신고가 목록
     for (const q of DATA.places) for (const x of q.np || []) { if (!meds.has(x.item)) meds.set(x.item, []); meds.get(x.item).push(x.amt); }
     const cur = S.np ? npItem(S.np) : null;
     const items = [...p.np].sort((a, b) => (b.item === cur) - (a.item === cur) || a.item.localeCompare(b.item, "ko"));
     return `<div class="scroll"><table class="t"><thead><tr><th>항목</th><th>이 병원</th><th>의정부 중간값</th><th>비교</th></tr></thead><tbody>${items.map((x) => {
-      const m = median(meds.get(x.item) || []), c = cmp(x.amt, m), hl = S.from === "price" && x.item === cur;
-      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(prettyItem(x.item))}</td><td>${wonRange(x)}</td><td>${won(m)}</td><td>${c ? stamp(c[0], c[1]) : "-"}</td></tr>`;
-    }).join("")}</tbody></table></div><p class="muted">※ 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 비교는 같은 항목을 신고한 의정부 기관들의 중간값 기준이며, 여러 가격을 신고한 경우 최저가로 비교합니다.</p>`;
+      const list = meds.get(x.item) || [], m = median(list), c = cmp(x, m), hl = S.from === "price" && x.item === cur;
+      const sub = (x.sub || []).map((s) => `<li>${esc(s.n)} <b>${won(s.a)}${s.b ? ` ~ ${won(s.b)}` : ""}</b></li>`).join("");
+      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(prettyItem(x.item))}${sub ? `<ul class="sub">${sub}</ul>` : ""}</td><td>${wonRange(x)}</td><td>${won(m)}<br><small class="muted">${list.length}곳 기준</small></td><td>${c ? stamp(c[0], c[1]) : "-"}</td></tr>`;
+    }).join("")}</tbody></table></div><p class="muted">※ 기관이 신고한 가격이며 실제 금액은 다를 수 있습니다. 중간값은 같은 항목을 신고한 의정부 병원들의 최저 신고가로 계산하며, 몇 곳 기준인지 중간값 아래에 적었습니다. 판정은 이 병원의 신고 가격 범위 전체로 합니다: 최고가까지 중간값보다 10% 이상 싸면 '낮음', 최저가부터 10% 이상 비싸면 '높음', 범위 전체가 ±10% 안이면 '비슷', 범위가 중간값을 걸치면 '가격 폭 넓음'. 가격이 여러 개인 항목은 병원이 쓴 세부 명칭별 가격을 함께 보여 줍니다.</p>`;
   }
   function secGrade(p) {
-    const items = asmItems();
-    const rows = (items.length ? items : (p.grades || []).map((g) => g.item)).map((it) => {
+    const items = [...new Set([...asmItems(), ...(p.grades || []).map((g) => g.item), ...goods(p)])];
+    const rows = items.map((it) => {
       const g = gradeOf(p, it), hl = S.from === "grade" && it === S.asm;
-      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(it)}</td><td>${g ? esc(g.grade) : '<span class="muted">평가 대상 아님</span>'}</td></tr>`;
+      return `<tr${hl ? ' class="hl"' : ""}><td>${esc(it)}</td><td>${g ? esc(gradeText(g.grade)) : '<span class="muted">평가 대상 아님</span>'}${isGood(p, it) ? " " + stamp("s-good", "우수") : ""}</td></tr>`;
     }).join("");
     return `<div class="scroll"><table class="t"><thead><tr><th>평가 항목</th><th>등급</th></tr></thead><tbody>${rows || '<tr><td colspan="2">평가 자료가 없습니다.</td></tr>'}</tbody></table></div>
-      <p class="muted">※ '평가 대상 아님'·'등급제외'는 나쁜 결과를 뜻하지 않습니다. 평가 시기는 심평원 원문에서 확인하세요. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
+      <p class="muted">※ '우수'는 심평원 평가 우수기관 목록에 그 항목으로 올라 있다는 뜻입니다. '평가 대상 아님'·'등급제외'·'등급 없음'은 나쁜 결과를 뜻하지 않습니다. 평가 시기는 심평원 원문에서 확인하세요. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
   }
   const secCar = (p) => `<p><b>${p.car ? "자동차보험 진료(청구) 기관입니다." : "자동차보험 진료기관 목록에서 찾지 못했습니다. 진료 전 기관에 확인하세요."}</b></p><p class="muted">※ 심평원 자동차보험 진료(청구)기관 목록 기준</p>`;
   const SEC = { time: ["진료시간·위치", secTime], price: ["비급여 가격", secPrice], grade: ["평가 결과", secGrade], car: ["자동차보험", secCar] };

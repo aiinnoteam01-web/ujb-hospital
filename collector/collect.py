@@ -26,7 +26,7 @@ HIRA = "https://apis.data.go.kr/B551182"
 KASI = "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService"
 
 # 비급여 응답 항목 이름 (2026-12 첫 수집에서 확인: npayKorNm, curAmt)
-FIELD = {"np_item": ["npayKorNm", "yadmNpayCdNm"], "np_amt": ["curAmt"]}
+FIELD = {"np_item": ["npayKorNm", "yadmNpayCdNm"], "np_sub": ["yadmNpayCdNm", "npayKorNm"], "np_amt": ["curAmt"]}
 # 화면에서 고르는 비급여 항목: 같은 이름(심평원 표준 항목명)끼리만 비교합니다.
 NP_GROUPS = [
     {"label": "도수치료", "item": "이학요법료/도수치료"},
@@ -118,13 +118,17 @@ def norm_name(s):
     return re.sub(r"[\s()（）·.\-]", "", s or "")
 
 
+LEGAL_DONGS = ["가능동", "고산동", "금오동", "낙양동", "녹양동", "민락동", "산곡동", "신곡동", "용현동", "의정부동", "자일동", "장암동", "호원동"]
+
+
 def dong_of(addr, fallback=""):
-    """주소 끝의 괄호에서 법정동 이름을 찾음: '... (의정부동)' → '의정부동'."""
-    m = re.search(r"\(([^()]*?동)[,)\s]", (addr or "") + " ")
-    if m:
-        return m.group(1).split(",")[0].strip()
-    m = re.search(r"의정부시\s+(\S+동)\b", addr or "")
-    return m.group(1) if m else (fallback or "기타")
+    """주소 괄호 안에서 의정부 법정동 이름만 찾음: '... (상가동) 107호 (신곡동)' → '신곡동' ('상가동'은 건물 동이라 제외)."""
+    for grp in reversed(re.findall(r"\(([^()]*)\)", addr or "")):
+        for w in re.split(r"[,\s]+", grp):
+            if w in LEGAL_DONGS:
+                return w
+    m = re.search(r"의정부시\s+(\S+동)", addr or "")
+    return m.group(1) if m and m.group(1) in LEGAL_DONGS else (fallback or "기타")
 
 
 DEPTS = ["소아청소년과", "정신건강의학과", "마취통증의학과", "재활의학과", "가정의학과", "영상의학과", "산부인과", "정형외과",
@@ -177,14 +181,14 @@ def collect_core():
             "level": div or "의료기관", "dept": dept_of(it.get("dutyName"), div), "addr": it.get("dutyAddr", ""),
             "dong": dong_of(it.get("dutyAddr")), "tel": it.get("dutyTel1", ""), "er": er,
             "lat": float(it["wgs84Lat"]) if it.get("wgs84Lat") else None, "lng": float(it["wgs84Lon"]) if it.get("wgs84Lon") else None,
-            "hours": hours(it), "ykiho": None, "car": False, "good": False, "np": [], "grades": [],
+            "hours": hours(it), "ykiho": None, "car": False, "good": [], "np": [], "grades": [],
         })
     for it in phar:
         places.append({
             "id": it.get("hpid") or f"p{len(places)}", "name": it.get("dutyName", ""), "kind": "약국", "level": "약국", "dept": "약국",
             "addr": it.get("dutyAddr", ""), "dong": dong_of(it.get("dutyAddr")), "tel": it.get("dutyTel1", ""), "er": False,
             "lat": float(it["wgs84Lat"]) if it.get("wgs84Lat") else None, "lng": float(it["wgs84Lon"]) if it.get("wgs84Lon") else None,
-            "hours": hours(it), "ykiho": None, "car": False, "good": False, "np": [], "grades": [],
+            "hours": hours(it), "ykiho": None, "car": False, "good": [], "np": [], "grades": [],
         })
     return places
 
@@ -230,13 +234,37 @@ def old_nonpay():
 def nonpay_of(ykiho):
     items = call_all(f"{HIRA}/nonPaymentDamtInfoService/getNonPaymentItemHospDtlList", {"ykiho": ykiho},
                      rows=500, max_pages=8, timeout=90, tries=2)
-    agg = {}  # 같은 항목을 여러 가격으로 신고한 경우 최저~최고로 묶음
+    today = NOW.strftime("%Y%m%d")
+    rows = {}  # 표준 항목명 → [(병원 세부 명칭, 금액, 적용시작일)]
+    expired = 0
     for it in items:
         name, amt = pick(it, FIELD["np_item"]), digits(str(pick(it, FIELD["np_amt"])))
-        if name and amt:
-            lo, hi = agg.get(name, (int(amt), int(amt)))
-            agg[name] = (min(lo, int(amt)), max(hi, int(amt)))
-    return items, [{"item": k, "amt": lo, **({"max": hi} if hi > lo else {})} for k, (lo, hi) in agg.items()]
+        if not (name and amt):
+            continue
+        end = digits(it.get("adtEndDd", ""))
+        if len(end) == 8 and end < today:  # 적용 종료일이 지난 가격은 빼고 셈 (없으면 아래에서 가장 최근 것 사용)
+            expired += 1
+            rows.setdefault("__old__" + name, []).append((pick(it, FIELD["np_sub"]), int(amt), digits(it.get("adtFrDd", ""))))
+            continue
+        rows.setdefault(name, []).append((pick(it, FIELD["np_sub"]), int(amt), digits(it.get("adtFrDd", ""))))
+    for k in [k for k in rows if k.startswith("__old__")]:
+        name, old = k[7:], rows.pop(k)
+        if name not in rows:  # 현재 가격이 하나도 없으면 가장 최근 적용분만 씀
+            last = max(r[2] for r in old)
+            rows[name] = [r for r in old if r[2] == last]
+    out = []
+    for name, rs in rows.items():
+        amts = [r[1] for r in rs]
+        x = {"item": name, "amt": min(amts)}
+        if max(amts) > min(amts):
+            x["max"] = max(amts)
+            sub = {}
+            for n, a, _ in rs:
+                lo, hi = sub.get(n, (a, a))
+                sub[n] = (min(lo, a), max(hi, a))
+            x["sub"] = [{"n": n, "a": lo, **({"b": hi} if hi > lo else {})} for n, (lo, hi) in sorted(sub.items(), key=lambda t: t[1][0])]
+        out.append(x)
+    return items, out, expired
 
 
 def collect_nonpay(places):
@@ -245,8 +273,9 @@ def collect_nonpay(places):
     prev = old_nonpay()
     failed = []
 
-    def take(p, items, np):
+    def take(p, items, np, expired):
         p["np"] = np
+        status["counts"]["nonpay_expired_rows"] = status["counts"].get("nonpay_expired_rows", 0) + expired
         if items and "hira_nonpay" not in status["samples"]:
             sample("hira_nonpay", items)
 
@@ -283,6 +312,8 @@ def by_ykiho(places):
 
 def grade_text(v):
     v = (v or "").strip()
+    if v == "0":
+        return "등급 없음"  # 심평원 원자료의 0 = 평가는 했으나 등급을 매기지 않음
     return f"{v}등급" if v.isdigit() else v
 
 
@@ -301,15 +332,42 @@ def collect_asm(places):
     status["counts"]["with_grades"] = sum(1 for p in places if p["grades"])
 
 
+def norm(t):
+    return re.sub(r"[\s·ㆍ,()\[\]/-]|처방률|평가|적정성", "", t or "")
+
+
+def asm_name(raw):
+    """우수기관 목록의 평가명(asmNm)을 성적표 항목명(ASM)에 맞춤. 못 맞추면 원래 이름을 그대로 씀."""
+    r = norm(raw)
+    if "고혈압" in r or "당뇨" in r:
+        return "고혈압·당뇨병"
+    best = ""
+    for name in ASM.values():
+        n = norm(name)
+        if n and (n in r or r in n) and len(n) > len(best):
+            best = name
+    return best or (raw or "").strip()
+
+
 def collect_excellent(places):
     ours = by_ykiho(places)
     rows = call_all(f"{HIRA}/exclInstHospAsmInfoService1/getExclInstHospAsmInfo1", {}, rows=1000, max_pages=50)
     sample("hira_excellent", rows)
     status["counts"]["hira_excellent_rows"] = len(rows)
+    raw_names, grades = {}, {}
     for r in rows:
+        nm, gd = (r.get("asmNm") or "").strip(), (r.get("asmGrdNm") or r.get("asmGrd") or "").strip()
+        grades[gd] = grades.get(gd, 0) + 1
         for p in ours.get(r.get("ykiho"), []):
-            p["good"] = True
+            item = asm_name(nm)
+            raw_names[nm] = item
+            if item and item not in p["good"]:
+                p["good"].append(item)
+    for p in places:
+        p["good"] = sorted(p["good"])
     status["counts"]["excellent"] = sum(1 for p in places if p["good"])
+    status["samples"]["excellent_names"] = raw_names        # 확인용: 심평원 평가명 → 사이트 항목명
+    status["samples"]["excellent_grades"] = grades          # 확인용: 우수기관 목록에 들어 있는 등급 값
 
 
 def collect_car(places):
@@ -359,7 +417,8 @@ def collect_holidays():
 
 
 # ---------------------------------------------------------------- 주기 (자주 안 바뀌는 자료는 가끔만 받음)
-FULL = os.environ.get("FULL_RUN", "") == "1"   # Actions 화면에서 '전부 받기'로 실행한 경우
+FULL = os.environ.get("FULL_RUN", "") == "1"
+SCHEMA = 2  # places.json 형식 번호 (2: 비급여 세부 명칭, 항목별 우수기관)   # Actions 화면에서 '전부 받기'로 실행한 경우
 # 단계 이름: (주기, 이 단계가 채우는 항목)
 CYCLE = {
     "비급여": ("monthly", ["np"]),
@@ -395,7 +454,7 @@ def reuse(step, places, old_by_id):
         if o:
             for f in CYCLE[step][1]:
                 if f in o:
-                    p[f] = o[f]
+                    p[f] = o[f] if not (f == "good" and not isinstance(o[f], list)) else []  # 예전 형식(참/거짓)은 버림
 
 
 def main():
@@ -413,7 +472,7 @@ def main():
         sys.exit(1)
     old = load_old()
     old_by_id = {p["id"]: p for p in old.get("places", [])}
-    fetched = dict(old.get("fetched", {}))
+    fetched = dict(old.get("fetched", {})) if old.get("schema") == SCHEMA else {}  # 형식이 바뀌면 한 번 전부 받음
     log("수집 방식: " + ("전부 받기" if FULL else "주기별 받기 (비급여 매월, 평가·우수기관·자동차보험 매주)"))
     for step, fn in [("심평원 연결", lambda: link_hira(places)), ("비급여", lambda: collect_nonpay(places)),
                      ("병원평가", lambda: collect_asm(places)), ("우수기관", lambda: collect_excellent(places)),
@@ -448,7 +507,7 @@ def main():
     for p in places:
         p.pop("ykiho", None)
     data = {
-        "updated": NOW.strftime("%Y-%m-%d %H:%M"), "fetched": fetched, "holidays": holidays, "np_groups": NP_GROUPS,
+        "updated": NOW.strftime("%Y-%m-%d %H:%M"), "schema": SCHEMA, "fetched": fetched, "holidays": holidays, "np_groups": NP_GROUPS,
         "dongs": sorted({p["dong"] for p in places if p["dong"] and p["dong"] != "기타"}), "places": places,
     }
     json.dump(data, open(os.path.join(OUT, "places.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

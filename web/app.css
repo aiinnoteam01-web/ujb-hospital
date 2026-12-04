@@ -41,6 +41,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--stamp);outline-offs
 .conds .grp{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .conds .lbl{font-size:14px;font-weight:800;color:var(--g)}
 .conds .chip{height:38px;padding:0 14px;font-size:14px}
+.conds .chip small{font-size:12px;font-weight:600;opacity:.75;margin-left:2px}.conds .more-chip{border-style:dashed;color:var(--g)}
 .ledger-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding:10px 14px;background:var(--g);color:#fff}
 .ledger-head h2{margin:0;font-size:20px;font-weight:800;letter-spacing:2px}
 #count{font-size:16px;font-weight:800}

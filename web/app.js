@@ -11,7 +11,7 @@
   const PAGE = 30;
   const DAY =["일", "월", "화", "수", "목", "금", "토"];
   const DAYKEY = [["1", "월"], ["2", "화"], ["3", "수"], ["4", "목"], ["5", "금"], ["6", "토"], ["7", "일"], ["8", "공휴일"]];
-  const S = { tab: "now", dong: "전체", kind: "전체", car: false, np: null, asm: null, shown: PAGE, from: "now" };
+  const S = { tab: "now", dong: "전체", kind: "전체", car: false, np: null, asm: null, asmMore: false, shown: PAGE, from: "now" };
   let DATA = { places: [], holidays: [], dongs: [], np_groups: [] };
   let NOW = null;
 
@@ -57,11 +57,15 @@
   const goods = (p) => (Array.isArray(p.good) ? p.good : []);          // 우수기관으로 선정된 평가 항목들
   const isGood = (p, item) => goods(p).includes(item);
   const gradeText = (g) => (g === "0등급" ? "등급 없음" : g);
-  function asmItems() {
+  const ASM_TOP = 8;  // 평가 항목 버튼: 평가 기관이 많은 순으로 8개 먼저, 나머지는 '더보기'
+  function asmAll() {
     const c = new Map();
     for (const p of DATA.places) for (const g of p.grades || []) c.set(g.item, (c.get(g.item) || 0) + 1);
-    return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map((x) => x[0]);
+    return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
   }
+  const asmItems = () => asmAll().slice(0, ASM_TOP).map((x) => x[0]);
+  // 심평원이 우수기관을 발표하는 항목인지: 받은 자료에 그 항목 우수기관이 한 곳이라도 있으면 발표 항목으로 봄
+  const goodProgram = (item) => DATA.places.some((p) => isGood(p, item));
   const stamp = (cls, t) => `<span class="stamp ${cls}">${esc(t)}</span>`;
   function statusStamps(p) {
     const out = [p.er ? stamp("s-er", "응급실") : isOpen(p) ? stamp("s-open", "진료 중") : stamp("s-closed", "지금 진료 안 함")];
@@ -85,7 +89,7 @@
   const inDong = (p) => S.dong === "전체" || p.dong === S.dong;
 
   // ---------- 그리기 ----------
-  const MENUS = [["now", "지금 진료"], ["price", "비급여 비교"], ["grade", "병원 성적표"], ["car", "교통사고 진료"]];
+  const MENUS = [["now", "지금 진료"], ["price", "비급여 비교"], ["grade", "평가 정보"], ["car", "교통사고 진료"]];
   const activeMenu = () => (S.tab === "now" && S.car ? "car" : S.tab);
   function renderMenus() {
     const act = activeMenu();
@@ -101,8 +105,8 @@
       note = `비교 병원 ${v.length}곳은 '${S.np}' 가격을 신고한 의정부 병원급 기관 수로, 중간값은 이 ${v.length}곳의 최저 신고가로 계산합니다. 병원마다 신고한 가격 범위 전체를 중간값과 견줘 판정합니다. 동네 의원은 자료에 없습니다.`;
     } else if (S.tab === "grade") {
       const gs = all.map((p) => gradeOf(p, S.asm));
-      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["이 항목 우수기관", `${all.filter((p) => isGood(p, S.asm)).length}곳`], ["등급제외·등급 없음", `${gs.filter((g) => g.grade === "등급제외" || gradeText(g.grade) === "등급 없음").length}곳`]];
-      note = "심평원 평가 결과를 그대로 옮겼습니다. 순위가 아니며, 평가 대상이 아닌 기관은 목록에 나오지 않습니다.";
+      tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["이 항목 우수기관", goodProgram(S.asm) ? `${all.filter((p) => isGood(p, S.asm)).length}곳` : "해당 없음"], ["등급제외·등급 없음", `${gs.filter((g) => g.grade === "등급제외" || gradeText(g.grade) === "등급 없음").length}곳`]];
+      note = "심평원 평가 결과를 그대로 옮겼습니다. 순위가 아니며, 평가 대상이 아닌 기관은 목록에 나오지 않습니다." + (goodProgram(S.asm) ? "" : ` '${S.asm}' 항목은 심평원이 우수기관을 발표하지 않습니다.`);
     } else {
       const P = DATA.places, open = P.filter(isOpen);
       tiles = [["지금 문 연 곳", `${open.length}곳`], ["24시간 응급실", `${P.filter((p) => p.er).length}곳`], ["문 연 약국", `${open.filter((p) => p.kind === "약국").length}곳`], ["자동차보험 진료", `${open.filter((p) => p.car).length}곳`]];
@@ -124,7 +128,11 @@
     let h = "";
     if (S.tab === "now") h = `<div class="grp" role="group" aria-label="종류"><span class="lbl">종류</span>${chips("kind", ["전체", "병·의원", "약국", "응급실"], S.kind)}</div><button type="button" class="chip" data-car="1" aria-pressed="${S.car}">자동차보험 진료만</button>`;
     if (S.tab === "price") h = `<div class="grp" role="group" aria-label="비급여 항목"><span class="lbl">항목</span>${chips("np", DATA.np_groups.map((g) => g.label || g), S.np)}</div>`;
-    if (S.tab === "grade") { const items = asmItems(); h = items.length ? `<div class="grp" role="group" aria-label="평가 항목"><span class="lbl">평가 항목</span>${chips("asm", items, S.asm)}</div>` : ""; }
+    if (S.tab === "grade") {
+      const all = asmAll(), rest = all.length - ASM_TOP;
+      const shown = S.asmMore ? all : all.filter((x, i) => i < ASM_TOP || x[0] === S.asm);  // 접혀 있어도 고른 항목은 보이게
+      h = all.length ? `<div class="grp" role="group" aria-label="평가 항목"><span class="lbl">평가 항목</span>${shown.map(([v, n]) => `<button type="button" class="chip" data-asm="${esc(v)}" aria-pressed="${v === S.asm}">${esc(v)} <small>${n}곳</small></button>`).join("")}${rest > 0 ? `<button type="button" class="chip more-chip" data-asmmore="1" aria-expanded="${S.asmMore}">${S.asmMore ? "접기 ▴" : `더보기 ${rest}개 ▾`}</button>` : ""}</div>` : "";
+    }
     $("#conds").innerHTML = h;
   }
   function row(p, i) {
@@ -200,7 +208,7 @@
       return `<tr${hl ? ' class="hl"' : ""}><td>${esc(it)}</td><td>${g ? esc(gradeText(g.grade)) : '<span class="muted">평가 대상 아님</span>'}${isGood(p, it) ? " " + stamp("s-good", "우수") : ""}</td></tr>`;
     }).join("");
     return `<div class="scroll"><table class="t"><thead><tr><th>평가 항목</th><th>등급</th></tr></thead><tbody>${rows || '<tr><td colspan="2">평가 자료가 없습니다.</td></tr>'}</tbody></table></div>
-      <p class="muted">※ '우수'는 심평원 평가 우수기관 목록에 그 항목으로 올라 있다는 뜻입니다. '평가 대상 아님'·'등급제외'·'등급 없음'은 나쁜 결과를 뜻하지 않습니다. 평가 시기는 심평원 원문에서 확인하세요. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
+      <p class="muted">※ '우수'는 심평원이 우수기관을 발표하는 항목(고혈압·당뇨병, 천식, 폐렴, 암 수술 등)에서 1등급(천식은 양호)을 받아 우수기관 목록에 오른 경우입니다. '평가 대상 아님'·'등급제외'·'등급 없음'은 나쁜 결과를 뜻하지 않습니다. 평가 시기는 심평원 원문에서 확인하세요. <a href="https://www.hira.or.kr/" target="_blank" rel="noopener"><b>심평원 원문 보기 ↗</b></a></p>`;
   }
   const secCar = (p) => `<p><b>${p.car ? "자동차보험 진료(청구) 기관입니다." : "자동차보험 진료기관 목록에서 찾지 못했습니다. 진료 전 기관에 확인하세요."}</b></p><p class="muted">※ 심평원 자동차보험 진료(청구)기관 목록 기준</p>`;
   const SEC = { time: ["진료시간·위치", secTime], price: ["비급여 가격", secPrice], grade: ["평가 결과", secGrade], car: ["자동차보험", secCar] };
@@ -241,6 +249,7 @@
     else if (d.car) { S.car = !S.car; S.shown = PAGE; draw(); }
     else if (d.np) { S.np = d.np; S.shown = PAGE; draw(); }
     else if (d.asm) { S.asm = d.asm; S.shown = PAGE; draw(); }
+    else if (d.asmmore) { S.asmMore = !S.asmMore; draw(); }
     else if (d.more) { S.shown += PAGE; draw(); }
     else if (d.id) { const p = DATA.places.find((x) => x.id === d.id); if (p) { S.from = activeMenu(); openDetail(p); } }
   });

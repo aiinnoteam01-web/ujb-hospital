@@ -31,6 +31,7 @@
     const s = +h[0], e = +h[1];
     return e <= s ? NOW.hhmm >= s || NOW.hhmm < e : NOW.hhmm >= s && NOW.hhmm < e;
   }
+  // 외래 진료 끝나는 시각 (응급실 기관은 응급실과 따로 표시)
   function until(p) {
     const h = today(p); if (!h) return "오늘 휴진";
     if (+h[0] === 0 && +h[1] >= 2359) return "24시간";
@@ -79,7 +80,8 @@
     const P = DATA.places;
     if (S.tab === "price") return P.filter((p) => npOf(p, S.np));
     if (S.tab === "grade") return P.filter((p) => gradeOf(p, S.asm));
-    return P.filter((p) => isOpen(p) && (S.kind === "전체" || p.kind === S.kind) && (!S.car || p.car));
+    // 응급실은 24시간 운영이라 외래 진료시간이 끝나도 항상 목록에 나옴
+    return P.filter((p) => (p.er || isOpen(p)) && (S.kind === "전체" || p.kind === S.kind) && (!S.car || p.car));
   }
   function sorted(list) {
     if (S.tab === "price") return list.sort((a, b) => npOf(a, S.np).amt - npOf(b, S.np).amt);
@@ -108,7 +110,7 @@
       tiles = [[`${S.asm} 평가 기관`, `${all.length}곳`], ["1등급 기관", `${gs.filter((g) => /^1/.test(g.grade)).length}곳`], ["이 항목 우수기관", goodProgram(S.asm) ? `${all.filter((p) => isGood(p, S.asm)).length}곳` : "해당 없음"], ["등급제외·등급 없음", `${gs.filter((g) => g.grade === "등급제외" || gradeText(g.grade) === "등급 없음").length}곳`]];
       note = "심평원 평가 결과를 그대로 옮겼습니다. 순위가 아니며, 평가 대상이 아닌 기관은 목록에 나오지 않습니다." + (goodProgram(S.asm) ? "" : ` '${S.asm}' 항목은 심평원이 우수기관을 발표하지 않습니다.`);
     } else {
-      const P = DATA.places, open = P.filter(isOpen);
+      const P = DATA.places, open = P.filter((p) => p.er || isOpen(p));
       tiles = [["지금 문 연 곳", `${open.length}곳`], ["24시간 응급실", `${P.filter((p) => p.er).length}곳`], ["문 연 약국", `${open.filter((p) => p.kind === "약국").length}곳`], ["자동차보험 진료", `${open.filter((p) => p.car).length}곳`]];
       note = `${NOW.label} 기준입니다. 진료시간은 기관이 신고한 값이라 실제와 다를 수 있습니다.`;
     }
@@ -143,7 +145,7 @@
     } else if (S.tab === "grade") {
       const g = gradeOf(p, S.asm);
       a = [S.asm, "평가 항목"]; b = [gradeText(g.grade), "등급"]; tags = isGood(p, S.asm) ? stamp("s-good", "이 항목 우수기관") : "";
-    } else { a = [p.dept, "진료과목"]; b = [until(p), "오늘 진료"]; tags = statusStamps(p); }
+    } else { a = [p.dept, "진료과목"]; b = p.er ? ["24시간", `응급실 · 외래 ${isOpen(p) ? until(p) : "마감"}`] : [until(p), "오늘 진료"]; tags = statusStamps(p); }
     return `<button type="button" class="row" data-id="${esc(p.id)}"><span class="no">${String(i + 1).padStart(2, "0")}</span>
       <span class="nm"><b>${esc(p.name)}</b><span>${esc(p.dong)} · ${esc(p.level)} · ${esc(p.addr)}</span></span>
       <span class="col"><b>${esc(a[0])}</b><span>${a[1]}</span></span><span class="col b"><b>${esc(b[0])}</b><span>${b[1]}</span></span>
@@ -184,10 +186,10 @@
       : `https://map.kakao.com/link/search/${encodeURIComponent(road || p.name)}`;
     const rows = DAYKEY.map(([k, d]) => { const h = p.hours && p.hours[k]; return `<tr${k === NOW.key ? ' class="hl"' : ""}><td>${d}${k === NOW.key ? " (오늘)" : ""}</td><td>${h ? `${hm(h[0])} ~ ${hm(h[1])}` : "휴진 또는 정보 없음"}</td></tr>`; }).join("");
     const mapBox = KEY && p.lat ? `<div id="vmap" class="vmap" role="region" aria-label="${esc(p.name)} 위치 지도"></div>` : `<p class="nomap">${p.lat ? "지도 키가 설정되지 않아 지도를 표시하지 않습니다." : "좌표 정보가 없어 지도를 표시하지 못했습니다."} 아래 길찾기를 이용하세요.</p>`;
-    return `<table class="t"><tbody><tr><th>오늘 진료</th><td><b>${esc(until(p))}</b></td><th>전화</th><td>${p.tel ? `<a href="tel:${esc(p.tel.replace(/[^0-9]/g, ""))}"><b>${esc(p.tel)}</b></a>` : "-"}</td></tr></tbody></table>
+    return `<table class="t"><tbody><tr><th>오늘 진료</th><td><b>${p.er ? "응급실 24시간" : esc(until(p))}</b>${p.er ? `<br><small class="muted">외래 진료 ${isOpen(p) ? esc(until(p)) : "마감"}</small>` : ""}</td><th>전화</th><td>${p.tel ? `<a href="tel:${esc(p.tel.replace(/[^0-9]/g, ""))}"><b>${esc(p.tel)}</b></a>` : "-"}</td></tr></tbody></table>
       ${mapBox}
       <div class="ext"><a href="${naver}" target="_blank" rel="noopener">네이버지도 길찾기 ↗</a><a href="${kakao}" target="_blank" rel="noopener">카카오맵 길찾기 ↗</a></div>
-      <div class="scroll"><table class="t"><thead><tr><th>요일</th><th>진료시간</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      <div class="scroll"><table class="t"><thead><tr><th>요일</th><th>${p.er ? "외래 진료시간 (응급실은 24시간)" : "진료시간"}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function secPrice(p) {
     if (!(p.np || []).length) return `<p class="muted">이곳은 심평원 비급여 가격 자료(병원급 이상)에 없습니다. 가격은 기관에 직접 문의하세요.</p>`;

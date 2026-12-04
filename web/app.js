@@ -131,7 +131,7 @@
     if (S.tab === "grade") {
       const all = asmAll(), rest = all.length - ASM_TOP;
       const shown = S.asmMore ? all : all.filter((x, i) => i < ASM_TOP || x[0] === S.asm);  // 접혀 있어도 고른 항목은 보이게
-      h = all.length ? `<div class="grp" role="group" aria-label="평가 항목"><span class="lbl">평가 항목</span>${shown.map(([v, n]) => `<button type="button" class="chip" data-asm="${esc(v)}" aria-pressed="${v === S.asm}">${esc(v)} <small>${n}곳</small></button>`).join("")}${rest > 0 ? `<button type="button" class="chip more-chip" data-asmmore="1" aria-expanded="${S.asmMore}">${S.asmMore ? "접기 ▴" : `더보기 ${rest}개 ▾`}</button>` : ""}</div>` : "";
+      h = all.length ? `<div class="grp" role="group" aria-label="평가 항목"><span class="lbl">평가 항목</span>${shown.map(([v]) => `<button type="button" class="chip" data-asm="${esc(v)}" aria-pressed="${v === S.asm}">${esc(v)}</button>`).join("")}${rest > 0 ? `<button type="button" class="chip more-chip" data-asmmore="1" aria-expanded="${S.asmMore}">${S.asmMore ? "접기 ▴" : `더보기 ${rest}개 ▾`}</button>` : ""}</div>` : "";
     }
     $("#conds").innerHTML = h;
   }

@@ -1,20 +1,17 @@
 {
  "ok": true,
- "run_at": "2026-12-07T10:52:26+09:00",
+ "run_at": "2026-12-08T15:45:38+09:00",
  "counts": {
   "nmc_hospital": 627,
   "nmc_pharmacy": 225,
-  "hira_hospital": 623,
-  "hira_linked": 625,
-  "hira_asm_rows": 0,
-  "with_grades": 0,
-  "hira_excellent_rows": 1000,
-  "excellent": 0,
-  "hira_car_rows": 0,
-  "car": 0,
-  "dong_from_neighbor": 31,
+  "hira_hospital": 0,
+  "hira_linked": 0,
+  "dong_from_neighbor": 32,
   "dong_unknown": 0,
   "with_nonpay": 40,
+  "with_grades": 0,
+  "excellent": 0,
+  "car": 0,
   "holidays": 46,
   "places": 852
  },
@@ -69,56 +66,13 @@
    "rnum",
    "wgs84Lat",
    "wgs84Lon"
-  ],
-  "hira_hospital": [
-   "XPos",
-   "YPos",
-   "addr",
-   "clCd",
-   "clCdNm",
-   "cmdcGdrCnt",
-   "cmdcIntnCnt",
-   "cmdcResdntCnt",
-   "cmdcSdrCnt",
-   "detyGdrCnt",
-   "detyIntnCnt",
-   "detyResdntCnt",
-   "detySdrCnt",
-   "distance",
-   "drTotCnt",
-   "emdongNm",
-   "estbDd",
-   "hospUrl",
-   "mdeptGdrCnt",
-   "mdeptIntnCnt",
-   "mdeptResdntCnt",
-   "mdeptSdrCnt",
-   "pnursCnt",
-   "postNo",
-   "sgguCd",
-   "sgguCdNm",
-   "sidoCd",
-   "sidoCdNm",
-   "telno",
-   "yadmNm",
-   "ykiho"
-  ],
-  "hira_excellent": [
-   "asmGrd",
-   "asmGrdNm",
-   "asmNm",
-   "yadmNm",
-   "ykiho"
-  ],
-  "excellent_names": {},
-  "excellent_grades": {
-   "최근우수": 251,
-   "2회연속": 355,
-   "3회연속": 394
-  }
+  ]
  },
  "notes": [
-  "심평원 연결 625/627곳 (100%)",
-  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용"
+  "심평원 연결 0/627곳 (0%)",
+  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용",
+  "병원평가: 이번에는 받지 않고 2026-12-07 자료 사용",
+  "우수기관: 이번에는 받지 않고 2026-12-07 자료 사용",
+  "자동차보험: 이번에는 받지 않고 2026-12-07 자료 사용"
  ]
 }

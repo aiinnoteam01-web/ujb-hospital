@@ -1,21 +1,24 @@
 {
  "ok": true,
- "run_at": "2026-12-13T17:35:11+09:00",
+ "run_at": "2026-12-14T17:58:53+09:00",
  "counts": {
   "nmc_hospital": 627,
   "nmc_pharmacy": 225,
-  "dong_from_neighbor": 32,
+  "hira_hospital": 623,
+  "hira_linked": 625,
+  "hira_asm_rows": 9000,
+  "with_grades": 74,
+  "hira_excellent_rows": 2000,
+  "excellent": 0,
+  "hira_car_rows": 18000,
+  "car": 99,
+  "dong_from_neighbor": 31,
   "dong_unknown": 0,
   "with_nonpay": 40,
-  "with_grades": 0,
-  "excellent": 0,
-  "car": 0,
   "holidays": 46,
   "places": 852
  },
- "errors": [
-  "심평원 연결: 호출 실패: https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList (The read operation timed out)"
- ],
+ "errors": [],
  "samples": {
   "nmc_hospital": [
    "dutyAddr",
@@ -66,12 +69,76 @@
    "rnum",
    "wgs84Lat",
    "wgs84Lon"
+  ],
+  "hira_hospital": [
+   "XPos",
+   "YPos",
+   "addr",
+   "clCd",
+   "clCdNm",
+   "cmdcGdrCnt",
+   "cmdcIntnCnt",
+   "cmdcResdntCnt",
+   "cmdcSdrCnt",
+   "detyGdrCnt",
+   "detyIntnCnt",
+   "detyResdntCnt",
+   "detySdrCnt",
+   "distance",
+   "drTotCnt",
+   "emdongNm",
+   "estbDd",
+   "hospUrl",
+   "mdeptGdrCnt",
+   "mdeptIntnCnt",
+   "mdeptResdntCnt",
+   "mdeptSdrCnt",
+   "pnursCnt",
+   "postNo",
+   "sgguCd",
+   "sgguCdNm",
+   "sidoCd",
+   "sidoCdNm",
+   "telno",
+   "yadmNm",
+   "ykiho"
+  ],
+  "hira_asm": [
+   "addr",
+   "asmGrd24",
+   "clCd",
+   "clCdNm",
+   "yadmNm",
+   "ykiho"
+  ],
+  "hira_excellent": [
+   "asmGrd",
+   "asmGrdNm",
+   "asmNm",
+   "yadmNm",
+   "ykiho"
+  ],
+  "excellent_names": {},
+  "excellent_grades": {
+   "2회연속": 753,
+   "최근우수": 602,
+   "3회연속": 645
+  },
+  "hira_car": [
+   "addr",
+   "clCdNm",
+   "emdongNm",
+   "sgguCdNm",
+   "sidoCdNm",
+   "telno",
+   "xaxsWgs84Cordnt",
+   "yadmNm",
+   "yaxsWgs84Cordnt",
+   "ykiho"
   ]
  },
  "notes": [
-  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용",
-  "병원평가: 이번에는 받지 않고 2026-12-07 자료 사용",
-  "우수기관: 이번에는 받지 않고 2026-12-07 자료 사용",
-  "자동차보험: 이번에는 받지 않고 2026-12-07 자료 사용"
+  "심평원 연결 625/627곳 (100%)",
+  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용"
  ]
 }

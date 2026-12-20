@@ -1,21 +1,24 @@
 {
  "ok": true,
- "run_at": "2026-12-20T08:00:20+09:00",
+ "run_at": "2026-12-21T08:33:16+09:00",
  "counts": {
   "nmc_hospital": 626,
   "nmc_pharmacy": 225,
+  "hira_hospital": 0,
+  "hira_linked": 0,
+  "hira_asm_rows": 1000,
+  "with_grades": 0,
+  "hira_excellent_rows": 1000,
+  "excellent": 0,
+  "hira_car_rows": 0,
+  "car": 0,
   "dong_from_neighbor": 32,
   "dong_unknown": 0,
   "with_nonpay": 40,
-  "with_grades": 74,
-  "excellent": 0,
-  "car": 99,
   "holidays": 46,
   "places": 851
  },
- "errors": [
-  "심평원 연결: 호출 실패: https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList (The read operation timed out)"
- ],
+ "errors": [],
  "samples": {
   "nmc_hospital": [
    "dutyAddr",
@@ -66,12 +69,36 @@
    "rnum",
    "wgs84Lat",
    "wgs84Lon"
-  ]
+  ],
+  "hira_asm": [
+   "addr",
+   "asmGrd07",
+   "asmGrd08",
+   "asmGrd09",
+   "asmGrd16",
+   "asmGrd23",
+   "asmGrd24",
+   "clCd",
+   "clCdNm",
+   "yadmNm",
+   "ykiho"
+  ],
+  "hira_excellent": [
+   "asmGrd",
+   "asmGrdNm",
+   "asmNm",
+   "yadmNm",
+   "ykiho"
+  ],
+  "excellent_names": {},
+  "excellent_grades": {
+   "2회연속": 360,
+   "최근우수": 245,
+   "3회연속": 395
+  }
  },
  "notes": [
-  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용",
-  "병원평가: 이번에는 받지 않고 2026-12-14 자료 사용",
-  "우수기관: 이번에는 받지 않고 2026-12-14 자료 사용",
-  "자동차보험: 이번에는 받지 않고 2026-12-14 자료 사용"
+  "심평원 연결 0/626곳 (0%)",
+  "비급여: 이번에는 받지 않고 2026-12-03 자료 사용"
  ]
 }
